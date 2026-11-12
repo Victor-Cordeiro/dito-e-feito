@@ -46,6 +46,12 @@ instalador pode ser publicado nas Releases deste repositório.
 - [ ] Criar tarefas em ferramentas externas
 - [ ] Instalador e atualização automática para colegas
 
+## Pesquisa
+
+As escolhas acima vêm da pesquisa em [docs/pesquisa/relatorio.md](docs/pesquisa/relatorio.md),
+com as notas por tema em `docs/pesquisa/notas/`. Nada ali foi testado na prática; o que precisa
+de teste está listado no próprio relatório.
+
 ## Consentimento
 
 Gravar uma conversa sem avisar pode ser ilegal dependendo de onde estão os participantes (em
