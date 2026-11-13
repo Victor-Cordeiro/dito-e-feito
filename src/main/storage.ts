@@ -14,8 +14,18 @@ export function getMeetingsDir(): string {
   return join(getDataDir(), 'reunioes')
 }
 
+/**
+ * Áudio bruto das gravações, uma pasta por gravação com uma trilha por arquivo.
+ * Fica na pasta de dados do app, e não em Documentos, porque Documentos costuma ser sincronizado
+ * com a nuvem (OneDrive) e a voz dos participantes não deve sair da máquina.
+ */
+export function getRecordingsDir(): string {
+  return join(app.getPath('userData'), 'gravacoes')
+}
+
 export async function ensureDataDirs(): Promise<void> {
   await mkdir(getMeetingsDir(), { recursive: true })
+  await mkdir(getRecordingsDir(), { recursive: true })
 }
 
 export async function listMeetings(): Promise<MeetingFile[]> {

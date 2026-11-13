@@ -1,0 +1,166 @@
+// Roda em um processo separado (utilityProcess): carregar o modelo e transcrever ocupa a CPU por
+// um bom tempo, e a janela do app não pode travar enquanto isso.
+import { closeSync, fstatSync, openSync, readSync } from 'fs'
+import { OfflineRecognizer, Vad } from 'sherpa-onnx-node'
+import {
+  RECORDING_SAMPLE_RATE,
+  TRACK_NAMES,
+  type TrackName,
+  type TranscriptSegment
+} from '../../shared/types'
+import type { TranscriptionJob, WorkerMessage } from './protocol'
+
+const WAV_HEADER_BYTES = 44
+const VAD_WINDOW = 512
+/** Quantas amostras são lidas do disco por vez (1 segundo). */
+const READ_SAMPLES = RECORDING_SAMPLE_RATE
+
+function send(message: WorkerMessage): void {
+  process.parentPort.postMessage(message)
+}
+
+function createRecognizer(job: TranscriptionJob): OfflineRecognizer {
+  return new OfflineRecognizer({
+    featConfig: { sampleRate: RECORDING_SAMPLE_RATE, featureDim: 80 },
+    modelConfig: {
+      transducer: {
+        encoder: job.model.encoder,
+        decoder: job.model.decoder,
+        joiner: job.model.joiner
+      },
+      tokens: job.model.tokens,
+      numThreads: job.numThreads,
+      provider: 'cpu',
+      debug: 0
+    }
+  })
+}
+
+/** O detector de voz separa os trechos com fala; silêncio não é enviado ao modelo. */
+function createVad(job: TranscriptionJob): Vad {
+  return new Vad(
+    {
+      sileroVad: {
+        model: job.model.vad,
+        threshold: 0.5,
+        minSilenceDuration: 0.5,
+        minSpeechDuration: 0.25,
+        windowSize: VAD_WINDOW,
+        // Trechos longos demais são cortados: o modelo perde qualidade em falas muito longas.
+        maxSpeechDuration: 30
+      },
+      sampleRate: RECORDING_SAMPLE_RATE,
+      numThreads: 1,
+      provider: 'cpu',
+      debug: 0
+    },
+    60
+  )
+}
+
+function transcribeTrack(
+  track: TrackName,
+  path: string,
+  job: TranscriptionJob,
+  recognizer: OfflineRecognizer,
+  onBytes: (bytes: number) => void
+): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = []
+  const vad = createVad(job)
+
+  const drain = (): void => {
+    while (!vad.isEmpty()) {
+      const speech = vad.front(false)
+      vad.pop()
+
+      const stream = recognizer.createStream()
+      stream.acceptWaveform({ samples: speech.samples, sampleRate: RECORDING_SAMPLE_RATE })
+      recognizer.decode(stream)
+      const text = recognizer.getResult(stream).text.trim()
+      if (!text) continue
+
+      segments.push({
+        track,
+        start: speech.start / RECORDING_SAMPLE_RATE,
+        end: (speech.start + speech.samples.length) / RECORDING_SAMPLE_RATE,
+        text
+      })
+    }
+  }
+
+  // Lê o arquivo aos poucos para não carregar uma reunião inteira na memória.
+  const file = openSync(path, 'r')
+  try {
+    const bytes = Buffer.alloc(READ_SAMPLES * 2)
+    let position = WAV_HEADER_BYTES
+    let pending = new Float32Array(0)
+
+    for (;;) {
+      const read = readSync(file, bytes, 0, bytes.length, position)
+      if (read < 2) break
+      position += read
+      onBytes(read)
+
+      const count = read >> 1
+      const samples = new Float32Array(pending.length + count)
+      samples.set(pending)
+      for (let i = 0; i < count; i++) {
+        samples[pending.length + i] = bytes.readInt16LE(i * 2) / 0x8000
+      }
+
+      let offset = 0
+      for (; offset + VAD_WINDOW <= samples.length; offset += VAD_WINDOW) {
+        vad.acceptWaveform(samples.subarray(offset, offset + VAD_WINDOW))
+        drain()
+      }
+      pending = samples.slice(offset)
+    }
+
+    vad.flush()
+    drain()
+  } finally {
+    closeSync(file)
+  }
+
+  return segments
+}
+
+function fileBytes(path: string): number {
+  const file = openSync(path, 'r')
+  try {
+    return Math.max(0, fstatSync(file).size - WAV_HEADER_BYTES)
+  } finally {
+    closeSync(file)
+  }
+}
+
+function run(job: TranscriptionJob): TranscriptSegment[] {
+  const totalBytes = TRACK_NAMES.reduce((sum, track) => sum + fileBytes(job.tracks[track]), 0)
+  let doneBytes = 0
+  let lastReported = 0
+
+  const onBytes = (bytes: number): void => {
+    doneBytes += bytes
+    const fraction = totalBytes > 0 ? doneBytes / totalBytes : 1
+    if (fraction - lastReported >= 0.01) {
+      lastReported = fraction
+      send({ type: 'progress', fraction })
+    }
+  }
+
+  const recognizer = createRecognizer(job)
+  const segments = TRACK_NAMES.flatMap((track) =>
+    transcribeTrack(track, job.tracks[track], job, recognizer, onBytes)
+  )
+
+  // Intercala as duas trilhas na ordem em que as falas aconteceram.
+  return segments.sort((a, b) => a.start - b.start)
+}
+
+process.parentPort.once('message', (event: { data: TranscriptionJob }) => {
+  try {
+    send({ type: 'done', segments: run(event.data) })
+  } catch (error) {
+    send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
+  }
+})

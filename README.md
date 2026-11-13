@@ -4,8 +4,25 @@ App desktop que transcreve qualquer reunião (Discord, Google Meet, Zoom, Teams,
 tocando no computador), identifica quem falou, salva tudo em arquivos locais e transforma o que
 foi dito em tarefas.
 
-**Estado atual:** base do projeto. O app abre, cria a pasta de dados e lista as reuniões salvas.
-A captura de áudio, a transcrição e o agente de tarefas ainda não existem.
+**Estado atual:** o app grava o microfone e o som do computador em duas trilhas, transcreve as
+gravações localmente e salva cada reunião em Markdown, com as falas marcadas como "Eu" ou
+"Outros". A separação dos outros participantes por voz e o agente de tarefas ainda não existem.
+
+## Como usar
+
+- **Botão flutuante** — uma pílula pequena, sempre por cima das outras janelas, com gravar,
+  pausar, retomar e parar. Arraste para onde quiser; a posição fica salva. É ela que grava, então
+  a gravação continua mesmo com a janela principal fechada.
+- **Janela principal** — mostra as gravações e as reuniões transcritas, e tem os mesmos
+  controles de gravação.
+- **Ícone ao lado do relógio** — o app continua rodando ali depois de fechar a janela principal.
+  O menu do ícone abre a janela, mostra ou esconde o botão flutuante e encerra o app ("Sair").
+- **Atalho na Área de Trabalho** — `npm run atalho` cria o atalho "Dito e Feito". Enquanto não
+  existe instalador, ele abre a versão compilada em `out/`; depois de mudar o código, rode
+  `npm run build` para o atalho abrir a versão nova.
+
+Pausar descarta o áudio das duas trilhas ao mesmo tempo, então elas continuam alinhadas. O
+microfone segue aberto durante a pausa, só não é gravado.
 
 ## Como funciona (desenho)
 
@@ -22,15 +39,15 @@ A captura de áudio, a transcrição e o agente de tarefas ainda não existem.
 
 ## Tecnologias
 
-| Camada                | Escolha                                                     | Situação                          |
-| --------------------- | ----------------------------------------------------------- | --------------------------------- |
-| App                   | Electron + TypeScript + React (electron-vite)               | Em uso                            |
-| Instalador            | electron-builder (NSIS no Windows)                          | Configurado, ainda não usado      |
-| Captura de áudio      | `getUserMedia` (microfone) + loopback do Electron (sistema) | A implementar                     |
-| Transcrição           | Modelo local: Whisper large-v3-turbo ou Parakeet v3         | A decidir com teste em áudio real |
-| Separação de falantes | sherpa-onnx                                                 | A validar                         |
-| Armazenamento         | Markdown com frontmatter YAML, em pasta local               | Pasta criada; formato a definir   |
-| Tarefas               | Claude, com saída estruturada                               | A implementar                     |
+| Camada                | Escolha                                                     | Situação                     |
+| --------------------- | ----------------------------------------------------------- | ---------------------------- |
+| App                   | Electron + TypeScript + React (electron-vite)               | Em uso                       |
+| Instalador            | electron-builder (NSIS no Windows)                          | Configurado, ainda não usado |
+| Captura de áudio      | `getUserMedia` (microfone) + loopback do Electron (sistema) | Em uso (só Windows)          |
+| Transcrição           | sherpa-onnx com Parakeet TDT 0.6b v3 (CPU) e Silero VAD     | Em uso                       |
+| Separação de falantes | sherpa-onnx                                                 | A validar                    |
+| Armazenamento         | Markdown com frontmatter YAML, em pasta local               | Em uso                       |
+| Tarefas               | Claude, com saída estruturada                               | A implementar                |
 
 Não há hospedagem: o app roda inteiro na máquina de quem usa. Para distribuir a colegas, o
 instalador pode ser publicado nas Releases deste repositório.
@@ -38,13 +55,39 @@ instalador pode ser publicado nas Releases deste repositório.
 ## Roteiro
 
 - [x] Base do app (janela, ponte entre interface e processo principal, pasta de dados)
-- [ ] Gravar microfone e áudio do sistema em duas trilhas
-- [ ] Transcrever localmente e salvar a reunião em Markdown
+- [x] Gravar microfone e áudio do sistema em duas trilhas
+- [x] Transcrever localmente e salvar a reunião em Markdown
+- [x] Botão flutuante com pausar e retomar, ícone ao lado do relógio e atalho na Área de Trabalho
 - [ ] Separar e nomear falantes
+- [ ] Glossário de nomes próprios (projetos, clientes, pessoas) para corrigir a transcrição
 - [ ] Extrair tarefas com citação da transcrição e fila de aprovação
 - [ ] Identificar o projeto de cada reunião
 - [ ] Criar tarefas em ferramentas externas
 - [ ] Instalador e atualização automática para colegas
+
+## Onde ficam os arquivos
+
+| O quê                                        | Onde                                            | Por quê                                                                              |
+| -------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Reuniões transcritas (Markdown)              | `Documentos/Dito e Feito/reunioes/`             | Fáceis de achar, abrir e versionar                                                   |
+| Áudio bruto (`microfone.wav`, `sistema.wav`) | `%APPDATA%/dito-e-feito/gravacoes/<data_hora>/` | Fora de pastas sincronizadas com a nuvem: a voz dos participantes não sai da máquina |
+
+| Modelo de fala (671 MB) | `%APPDATA%/dito-e-feito/modelos/` | Baixado uma vez pelo app, na primeira transcrição |
+
+O áudio é gravado em WAV mono de 16 kHz, 16 bits (cerca de 115 MB por hora, por trilha), que é
+o formato que os modelos de fala esperam. As duas trilhas têm a mesma linha do tempo.
+
+## Transcrição
+
+A transcrição roda em um processo separado, para a janela não travar. Um detector de voz
+(Silero VAD) separa os trechos com fala de cada trilha, o modelo Parakeet transcreve cada trecho
+e as falas das duas trilhas são intercaladas pela hora em que aconteceram.
+
+- O modelo reconhece português, inglês e outros idiomas europeus sozinho; não há como forçar um
+  idioma.
+- Nomes próprios e termos de projeto podem sair errados. O glossário do roteiro existe para isso.
+- Ao empacotar o instalador, a biblioteca nativa (`sherpa-onnx-node` e `sherpa-onnx-win-x64`)
+  precisa ficar fora do arquivo `asar`. Isso ainda não foi configurado.
 
 ## Pesquisa
 

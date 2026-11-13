@@ -115,6 +115,207 @@ button:disabled {
   cursor: not-allowed;
 }
 
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.recording-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording-dot {
+    animation: none;
+  }
+}
+
+.recording-badge-pausado {
+  color: var(--muted);
+}
+
+.recording-badge-pausado .recording-dot {
+  background: var(--muted);
+  animation: none;
+}
+
+/* Botão flutuante: a janela é transparente e só a "pílula" aparece. */
+body.widget-window {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+
+.widget {
+  --widget-bg: #1d1c1a;
+  --widget-text: #f4f3ef;
+  --widget-muted: #b4b1a8;
+  --widget-hover: rgba(255, 255, 255, 0.14);
+  --widget-red: #ff5f56;
+
+  position: fixed;
+  inset: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--widget-bg);
+  color: var(--widget-text);
+  font-size: 14px;
+  /* A pílula inteira arrasta a janela; os botões dentro dela continuam clicáveis. */
+  -webkit-app-region: drag;
+}
+
+.widget button {
+  -webkit-app-region: no-drag;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+.widget button:focus-visible {
+  outline: 2px solid var(--widget-text);
+  outline-offset: -2px;
+}
+
+.widget-record {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.widget-record:hover:not(:disabled),
+.widget-button:hover:not(:disabled) {
+  background: var(--widget-hover);
+}
+
+.widget-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--widget-red);
+}
+
+.widget-dot-error {
+  background: none;
+  border: 2px solid var(--widget-red);
+}
+
+.widget-status {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.widget .recording-dot {
+  background: var(--widget-red);
+}
+
+.widget-pausado .recording-dot {
+  background: var(--widget-muted);
+  animation: none;
+}
+
+.widget-note {
+  color: var(--widget-muted);
+  font-weight: 400;
+  font-size: 12.5px;
+}
+
+.widget-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.widget .widget-stop {
+  color: var(--widget-red);
+}
+
+.levels {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.level {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.level-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.level-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.result {
+  margin: 12px 0 0;
+}
+
 .muted {
   color: var(--muted);
   margin: 0 0 12px;
@@ -122,31 +323,88 @@ button:disabled {
 
 .error {
   color: var(--danger);
-  margin: 0 0 12px;
+  margin: 12px 0;
 }
 
-.meetings {
+.rows {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.meetings li {
+.rows li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
 }
 
-.meetings li:first-child {
+.rows li:first-child {
   border-top: none;
 }
 
-.meetings time {
-  color: var(--muted);
-  white-space: nowrap;
+.row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.row-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 220px;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.rows .muted,
+.row-progress .muted,
+.notice .muted {
+  margin: 0;
+}
+
+.tag {
+  align-self: center;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms linear;
 }
 
 .path {
