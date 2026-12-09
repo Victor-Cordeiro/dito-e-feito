@@ -5,10 +5,12 @@ import type {
   TranscriptionJobStatus,
   TranscriptSegment
 } from '../../shared/types'
-import { writeMeeting } from '../meetings'
-import { getModelPaths, getModelStatus, MODEL_NAME } from '../models'
+import { generateMeetingTitle, writeMeeting } from '../meetings'
+import { getModelPaths, getModelStatus, getVoiceModelPaths, MODEL_NAME } from '../models'
 import { getRecording } from '../recording'
+import { getTeamVoices } from '../team'
 import type { TranscriptionJob, WorkerMessage } from './protocol'
+import type { FoundSpeaker } from './speakers'
 import workerPath from './worker?modulePath'
 
 export interface TranscriptionHooks {
@@ -41,7 +43,7 @@ function notifyQueue(): void {
 function runWorker(
   job: TranscriptionJob,
   onProgress: (fraction: number) => void
-): Promise<TranscriptSegment[]> {
+): Promise<{ segments: TranscriptSegment[]; speakers: FoundSpeaker[] }> {
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(workerPath, [], { serviceName: 'Dito e Feito: transcrição' })
     let settled = false
@@ -55,8 +57,9 @@ function runWorker(
 
     child.on('message', (message: WorkerMessage) => {
       if (message.type === 'progress') onProgress(message.fraction)
-      else if (message.type === 'done') finish(() => resolve(message.segments))
-      else finish(() => reject(new Error(message.message)))
+      else if (message.type === 'done') {
+        finish(() => resolve({ segments: message.segments, speakers: message.speakers }))
+      } else finish(() => reject(new Error(message.message)))
     })
     child.on('exit', (code) => {
       finish(() => reject(new Error(`O processo de transcrição encerrou com o código ${code}.`)))
@@ -66,13 +69,16 @@ function runWorker(
   })
 }
 
-/** Transcreve as duas trilhas de uma gravação e salva a reunião em Markdown. */
+/** Transcreve as duas trilhas de uma gravação, separa as vozes e salva a reunião. */
 async function transcribe(id: string, onProgress: (fraction: number) => void): Promise<void> {
   const recording = await getRecording(id)
-  const segments = await runWorker(
+  const voices = await getVoiceModelPaths()
+  const result = await runWorker(
     {
       tracks: recording.files,
       model: getModelPaths(),
+      voices,
+      team: voices ? await getTeamVoices() : [],
       // Metade dos núcleos, no máximo 4: mais que isso rende pouco e deixa o computador lento.
       numThreads: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)))
     },
@@ -82,7 +88,7 @@ async function transcribe(id: string, onProgress: (fraction: number) => void): P
     id,
     durationSeconds: recording.durationSeconds,
     engine: `sherpa-onnx / ${MODEL_NAME}`,
-    segments
+    ...result
   })
 }
 
@@ -102,6 +108,13 @@ async function processQueue(): Promise<void> {
           notifyQueue()
         })
         hooks?.onFinished(job.id)
+        // O nome vem depois, sem segurar a fila: se o Claude não estiver disponível, a reunião
+        // fica só com a data e pode ganhar nome à mão ou pelo menu.
+        const id = job.id
+        generateMeetingTitle(id, true).then(
+          () => hooks?.onFinished(id),
+          (error) => console.error(`Sem nome automático para ${id}:`, error.message)
+        )
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         hooks?.onFailed({ id: job.id, message })
@@ -113,6 +126,20 @@ async function processQueue(): Promise<void> {
   } finally {
     processing = false
   }
+}
+
+/**
+ * Tira uma gravação da fila antes de apagá-la. Falha se ela já estiver sendo transcrita: o
+ * processo de transcrição está lendo o áudio.
+ */
+export function removeFromQueue(id: string): void {
+  const index = queue.findIndex((job) => job.id === id)
+  if (index < 0) return
+  if (queue[index].state === 'transcrevendo') {
+    throw new Error('Esta reunião está sendo transcrita. Espere terminar para apagar.')
+  }
+  queue.splice(index, 1)
+  notifyQueue()
 }
 
 /** Põe gravações na fila. As que já estão na fila são ignoradas. */

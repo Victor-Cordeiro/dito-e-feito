@@ -29,6 +29,14 @@ const job = {
     tokens: path.join(parakeet, 'tokens.txt'),
     vad: path.join(models, 'silero_vad.onnx')
   },
+  // Separação de vozes, se os modelos estiverem baixados (transcritores antigos ignoram).
+  voices: fs.existsSync(path.join(models, 'pyannote-segmentation-3-0', 'model.onnx'))
+    ? {
+        segmentation: path.join(models, 'pyannote-segmentation-3-0', 'model.onnx'),
+        embedding: path.join(models, '3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx')
+      }
+    : null,
+  team: [],
   numThreads: 4
 }
 

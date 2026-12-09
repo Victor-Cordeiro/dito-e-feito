@@ -5,11 +5,9 @@ import {
   TRACK_NAMES,
   type RecordingInfo,
   type RecordingResult,
-  type RecordingSummary,
   type TrackName
 } from '../shared/types'
-import { meetingFileName } from './meetings'
-import { getMeetingsDir, getRecordingsDir } from './storage'
+import { assertMeetingId, getRecordingsDir, isMeetingId } from './storage'
 import { WAV_HEADER_BYTES, WavWriter } from './wav'
 
 interface ActiveRecording extends RecordingInfo {
@@ -17,9 +15,17 @@ interface ActiveRecording extends RecordingInfo {
   writers: Record<TrackName, WavWriter>
 }
 
+export interface RecordingEntry {
+  id: string
+  durationSeconds: number
+}
+
 let active: ActiveRecording | null = null
 
-const RECORDING_ID = /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/
+/** Id da gravação em andamento, ou nulo. */
+export function activeRecordingId(): string | null {
+  return active?.id ?? null
+}
 
 function newRecordingId(now = new Date()): string {
   const pad = (n: number): string => String(n).padStart(2, '0')
@@ -30,8 +36,7 @@ function newRecordingId(now = new Date()): string {
 
 /** Caminho da pasta de uma gravação; rejeita qualquer id fora do formato gerado pelo app. */
 export function recordingDir(id: string): string {
-  if (!RECORDING_ID.test(id)) throw new Error(`Identificador de gravação inválido: ${id}`)
-  return join(getRecordingsDir(), id)
+  return join(getRecordingsDir(), assertMeetingId(id))
 }
 
 function trackFiles(dir: string): Record<TrackName, string> {
@@ -59,37 +64,31 @@ export async function getRecording(id: string): Promise<RecordingResult> {
     throw new Error(`A gravação ${id} está incompleta: falta o arquivo de uma das trilhas.`)
   }
 
-  const micBytes = Math.max(0, sizes[TRACK_NAMES.indexOf('microfone')]! - WAV_HEADER_BYTES)
-  return { id, dir, files, durationSeconds: micBytes / 2 / RECORDING_SAMPLE_RATE }
+  // As duas trilhas costumam ter o mesmo tamanho; a mais longa vale como duração.
+  const longest = Math.max(...sizes.map((size) => Math.max(0, size! - WAV_HEADER_BYTES)))
+  return { id, dir, files, durationSeconds: longest / 2 / RECORDING_SAMPLE_RATE }
 }
 
-/** Gravações finalizadas, da mais recente para a mais antiga. */
-export async function listRecordings(): Promise<RecordingSummary[]> {
+/** Gravações finalizadas. A que está em andamento fica de fora. */
+export async function listRecordings(): Promise<RecordingEntry[]> {
   const entries = await readdir(getRecordingsDir(), { withFileTypes: true })
   const ids = entries
-    .filter((entry) => entry.isDirectory() && RECORDING_ID.test(entry.name))
+    .filter((entry) => entry.isDirectory() && isMeetingId(entry.name))
     .map((entry) => entry.name)
     .filter((id) => id !== active?.id)
-    .sort()
-    .reverse()
 
-  const summaries = await Promise.all(
-    ids.map(async (id): Promise<RecordingSummary | null> => {
+  const recordings = await Promise.all(
+    ids.map(async (id): Promise<RecordingEntry | null> => {
       try {
         const recording = await getRecording(id)
-        const meeting = await fileSize(join(getMeetingsDir(), meetingFileName(id)))
-        return {
-          id,
-          durationSeconds: recording.durationSeconds,
-          transcribed: meeting !== null
-        }
+        return { id, durationSeconds: recording.durationSeconds }
       } catch {
         // Pasta sem as duas trilhas (gravação interrompida ou apagada pela metade): fica de fora.
         return null
       }
     })
   )
-  return summaries.filter((summary) => summary !== null)
+  return recordings.filter((recording) => recording !== null)
 }
 
 export async function startRecording(): Promise<RecordingInfo> {

@@ -5,50 +5,78 @@ import { dirname, join } from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import type { DownloadProgress, ModelStatus } from '../shared/types'
+import type { VoiceModelPaths } from './transcription/speakers'
 
 interface ModelFile {
   /** Caminho relativo à pasta de modelos. */
   path: string
   url: string
   bytes: number
+  /** `fala` é obrigatório para transcrever; `vozes` separa quem fala e reconhece a equipe. */
+  group: 'fala' | 'vozes'
 }
 
 const PARAKEET_DIR = 'parakeet-tdt-0.6b-v3-int8'
 const PARAKEET_URL =
   'https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main'
 
+const SEGMENTATION_PATH = 'pyannote-segmentation-3-0/model.onnx'
+const EMBEDDING_PATH = '3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx'
+
 /**
- * Parakeet TDT 0.6b v3 (NVIDIA), convertido para ONNX pelo projeto sherpa-onnx: reconhece
- * português, inglês e outros 23 idiomas europeus e roda rápido só com CPU.
- * O Silero VAD separa os trechos com fala antes da transcrição.
+ * Fala: Parakeet TDT 0.6b v3 (NVIDIA), convertido para ONNX pelo projeto sherpa-onnx: reconhece
+ * português, inglês e outros 23 idiomas europeus e roda rápido só com CPU. O Silero VAD separa
+ * os trechos com fala antes da transcrição.
+ *
+ * Vozes: pyannote segmentation 3.0 marca onde a voz muda, e o CAM++ (treinado no VoxCeleb)
+ * calcula a impressão de voz de cada pessoa.
  */
 const MODEL_FILES: ModelFile[] = [
-  { path: `${PARAKEET_DIR}/tokens.txt`, url: `${PARAKEET_URL}/tokens.txt`, bytes: 93_939 },
+  {
+    path: `${PARAKEET_DIR}/tokens.txt`,
+    url: `${PARAKEET_URL}/tokens.txt`,
+    bytes: 93_939,
+    group: 'fala'
+  },
   {
     path: `${PARAKEET_DIR}/decoder.int8.onnx`,
     url: `${PARAKEET_URL}/decoder.int8.onnx`,
-    bytes: 11_845_274
+    bytes: 11_845_274,
+    group: 'fala'
   },
   {
     path: `${PARAKEET_DIR}/joiner.int8.onnx`,
     url: `${PARAKEET_URL}/joiner.int8.onnx`,
-    bytes: 6_355_277
+    bytes: 6_355_277,
+    group: 'fala'
   },
   {
     path: `${PARAKEET_DIR}/encoder.int8.onnx`,
     url: `${PARAKEET_URL}/encoder.int8.onnx`,
-    bytes: 652_282_294
+    bytes: 652_282_294,
+    group: 'fala'
   },
   {
     path: 'silero_vad.onnx',
     url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx',
-    bytes: 643_854
+    bytes: 643_854,
+    group: 'fala'
+  },
+  {
+    path: SEGMENTATION_PATH,
+    url: 'https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx',
+    bytes: 5_992_913,
+    group: 'vozes'
+  },
+  {
+    path: EMBEDDING_PATH,
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx',
+    bytes: 29_596_979,
+    group: 'vozes'
   }
 ]
 
 export const MODEL_NAME = 'parakeet-tdt-0.6b-v3-int8'
-
-const TOTAL_BYTES = MODEL_FILES.reduce((sum, file) => sum + file.bytes, 0)
 
 function getModelsDir(): string {
   return join(app.getPath('userData'), 'modelos')
@@ -88,7 +116,19 @@ async function missingFiles(): Promise<ModelFile[]> {
 
 export async function getModelStatus(): Promise<ModelStatus> {
   const missing = await missingFiles()
-  return { name: MODEL_NAME, installed: missing.length === 0, downloadBytes: TOTAL_BYTES }
+  return {
+    installed: !missing.some((file) => file.group === 'fala'),
+    voicesInstalled: !missing.some((file) => file.group === 'vozes'),
+    downloadBytes: missing.reduce((sum, file) => sum + file.bytes, 0)
+  }
+}
+
+/** Caminhos dos modelos de voz, ou nulo se ainda não foram baixados. */
+export async function getVoiceModelPaths(): Promise<VoiceModelPaths | null> {
+  const status = await getModelStatus()
+  if (!status.voicesInstalled) return null
+  const dir = getModelsDir()
+  return { segmentation: join(dir, SEGMENTATION_PATH), embedding: join(dir, EMBEDDING_PATH) }
 }
 
 let downloading: Promise<void> | null = null
@@ -104,15 +144,15 @@ export function downloadModel(onProgress: (progress: DownloadProgress) => void):
 async function download(onProgress: (progress: DownloadProgress) => void): Promise<void> {
   const dir = getModelsDir()
   const missing = await missingFiles()
-  const missingBytes = missing.reduce((sum, file) => sum + file.bytes, 0)
-  let receivedBytes = TOTAL_BYTES - missingBytes
+  const totalBytes = missing.reduce((sum, file) => sum + file.bytes, 0)
+  let receivedBytes = 0
   let lastReport = 0
 
   const report = (force = false): void => {
     const now = Date.now()
     if (!force && now - lastReport < 250) return
     lastReport = now
-    onProgress({ receivedBytes: Math.min(receivedBytes, TOTAL_BYTES), totalBytes: TOTAL_BYTES })
+    onProgress({ receivedBytes: Math.min(receivedBytes, totalBytes), totalBytes })
   }
 
   for (const file of missing) {

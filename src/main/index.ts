@@ -6,20 +6,58 @@ import {
   type RecorderState,
   type RecorderStatus
 } from '../shared/types'
+import {
+  assignSpeaker,
+  deleteMeeting,
+  generateMeetingTitle,
+  getMeeting,
+  getMeetingFilePath,
+  listMeetings,
+  renameMeeting,
+  rerenderAll
+} from './meetings'
 import { downloadModel, getModelStatus } from './models'
 import {
+  activeRecordingId,
   appendAudioChunk,
-  listRecordings,
   recordingDir,
   startRecording,
   stopRecording
 } from './recording'
-import { ensureDataDirs, getDataDir, listMeetings } from './storage'
-import { getTranscriptionQueue, initTranscription, queueTranscriptions } from './transcription'
+import { ensureDataDirs, getDataDir } from './storage'
+import {
+  addMember,
+  forgetVoice,
+  getTeamState,
+  removeMember,
+  renameMember,
+  setSelfName
+} from './team'
+import {
+  getTranscriptionQueue,
+  initTranscription,
+  queueTranscriptions,
+  removeFromQueue
+} from './transcription'
 import { createTray, setTrayStatus } from './tray'
-import { broadcast, createWidgetWindow, sendToWidget, showMainWindow } from './windows'
+import {
+  broadcast,
+  createWidgetWindow,
+  dragWidget,
+  isWidgetVisible,
+  sendToWidget,
+  setWidgetVisible,
+  showMainWindow
+} from './windows'
 
-const RECORDER_COMMANDS: readonly RecorderCommand[] = ['iniciar', 'pausar', 'retomar', 'parar']
+const RECORDER_COMMANDS: readonly RecorderCommand[] = [
+  'iniciar',
+  'pausar',
+  'retomar',
+  'parar',
+  'mutar',
+  'desmutar'
+]
 
 /** Último estado publicado pelo gravador, para janelas que abrem depois. */
 let recorderState: RecorderState = IDLE_RECORDER_STATE
@@ -31,16 +69,59 @@ async function openFolder(path: string): Promise<void> {
 
 function registerIpc(): void {
   ipcMain.handle('app:openMain', () => showMainWindow())
+  ipcMain.handle('widget:getVisible', () => isWidgetVisible())
+  ipcMain.handle('widget:setVisible', (_event, visible: unknown) =>
+    setWidgetVisible(visible === true)
+  )
+  ipcMain.on('widget:drag', (_event, phase: unknown) => dragWidget(phase))
 
   ipcMain.handle('data:getDir', () => getDataDir())
   ipcMain.handle('data:openDir', () => openFolder(getDataDir()))
+
+  // A interface só manda ids e escolhas; os caminhos são sempre montados aqui.
   ipcMain.handle('meetings:list', () => listMeetings())
-  ipcMain.handle('meetings:open', async (_event, fileName: string) => {
-    // Só abre arquivos que o próprio app listou, nunca um caminho vindo da interface.
-    const meetings = await listMeetings()
-    const meeting = meetings.find((m) => m.fileName === fileName)
-    if (!meeting) throw new Error(`Reunião não encontrada: ${fileName}`)
-    await openFolder(meeting.path)
+  ipcMain.handle('meetings:get', (_event, id: string) => getMeeting(id))
+  ipcMain.handle('meetings:openFile', async (_event, id: string) =>
+    openFolder(await getMeetingFilePath(id))
+  )
+  ipcMain.handle('meetings:assignSpeaker', async (_event, id: string, key, assignment) => {
+    await assignSpeaker(id, key, assignment)
+    broadcast('library:changed')
+  })
+  ipcMain.handle('meetings:rename', async (_event, id: string, title: unknown) => {
+    await renameMeeting(id, title)
+    broadcast('library:changed')
+  })
+  ipcMain.handle('meetings:generateTitle', async (_event, id: string) => {
+    await generateMeetingTitle(id)
+    broadcast('library:changed')
+  })
+  ipcMain.handle('meetings:delete', async (_event, id: string) => {
+    if (activeRecordingId() === id) throw new Error('Esta reunião ainda está sendo gravada.')
+    removeFromQueue(id)
+    await deleteMeeting(id)
+    broadcast('library:changed')
+  })
+
+  const changingTeam =
+    <A extends unknown[]>(action: (...args: A) => Promise<unknown>, rerender = true) =>
+    async (_event: unknown, ...args: A): Promise<void> => {
+      await action(...args)
+      if (rerender) await rerenderAll()
+      broadcast('library:changed')
+    }
+  ipcMain.handle('team:get', () => getTeamState())
+  ipcMain.handle('team:setSelfName', changingTeam(setSelfName))
+  ipcMain.handle(
+    'team:add',
+    changingTeam((name: unknown, consent: unknown) => addMember(name, consent), false)
+  )
+  ipcMain.handle('team:rename', changingTeam(renameMember))
+  ipcMain.handle('team:forgetVoice', changingTeam(forgetVoice, false))
+  ipcMain.handle('team:remove', async (_event, id: string) => {
+    await removeMember(id)
+    await rerenderAll(id)
+    broadcast('library:changed')
   })
 
   // Qualquer janela acompanha o gravador e manda comandos; quem executa é o botão flutuante.
@@ -67,7 +148,6 @@ function registerIpc(): void {
       .catch((error) => console.error('Não foi possível pôr a gravação na fila:', error))
     return result
   })
-  ipcMain.handle('recording:list', () => listRecordings())
   ipcMain.handle('recording:openDir', (_event, id: string) => openFolder(recordingDir(id)))
 
   ipcMain.handle('model:status', () => getModelStatus())

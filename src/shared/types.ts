@@ -1,11 +1,3 @@
-/** Uma reunião salva na pasta de dados: um arquivo Markdown por reunião. */
-export interface MeetingFile {
-  fileName: string
-  path: string
-  /** Data da última modificação, em ISO 8601. */
-  modifiedAt: string
-}
-
 /**
  * As duas trilhas de uma gravação. O microfone é sempre o usuário; o sistema é tudo o que o
  * computador está tocando, ou seja, os outros participantes da chamada.
@@ -30,7 +22,7 @@ export interface RecordingResult extends RecordingInfo {
 
 export type RecorderStatus = 'parado' | 'iniciando' | 'gravando' | 'pausado' | 'finalizando'
 
-export type RecorderCommand = 'iniciar' | 'pausar' | 'retomar' | 'parar'
+export type RecorderCommand = 'iniciar' | 'pausar' | 'retomar' | 'parar' | 'mutar' | 'desmutar'
 
 /**
  * Estado do gravador. Quem grava é a janela do botão flutuante, que fica viva enquanto o app
@@ -40,6 +32,8 @@ export interface RecorderState {
   status: RecorderStatus
   /** Tempo já gravado, sem contar as pausas. */
   elapsedSeconds: number
+  /** Microfone no mudo: a trilha do usuário grava silêncio, a dos outros continua. */
+  micMuted: boolean
   /** Nível RMS (0 a 1) de cada trilha no último bloco de áudio. */
   levels: Record<TrackName, number>
   error: string | null
@@ -49,31 +43,96 @@ export interface RecorderState {
 export const IDLE_RECORDER_STATE: RecorderState = {
   status: 'parado',
   elapsedSeconds: 0,
+  micMuted: false,
   levels: { microfone: 0, sistema: 0 },
   error: null,
   lastResult: null
 }
 
-/** Uma gravação guardada em disco, transcrita ou não. */
-export interface RecordingSummary {
-  id: string
-  durationSeconds: number
-  /** Verdadeiro quando já existe o Markdown da reunião correspondente. */
-  transcribed: boolean
-}
+/**
+ * Quem falou um trecho: `eu` (microfone), `v1`, `v2`... (vozes separadas na trilha dos outros)
+ * ou `outros` (quando as vozes não foram separadas).
+ */
+export type SpeakerKey = string
 
 /** Um trecho de fala transcrito. Os tempos são segundos desde o início da gravação. */
 export interface TranscriptSegment {
   track: TrackName
+  speaker: SpeakerKey
   start: number
   end: number
   text: string
 }
 
-export interface ModelStatus {
+/**
+ * Como uma voz foi identificada: o próprio usuário, uma pessoa da equipe (com a voz guardada),
+ * um nome dado à mão sem guardar a voz, ou ninguém ainda ("Pessoa 1").
+ */
+export type SpeakerKind = 'eu' | 'equipe' | 'nomeado' | 'desconhecido'
+
+export interface MeetingSpeaker {
+  key: SpeakerKey
+  /** Nome mostrado na transcrição. */
+  label: string
+  kind: SpeakerKind
+  personId: string | null
+  /** Verdadeiro quando o app reconheceu a pessoa sozinho, pela voz. */
+  recognized: boolean
+  /** Tempo de fala, em segundos. */
+  seconds: number
+  /** Dá para nomear (e guardar a voz de) quem fala por esta voz. */
+  canSaveVoice: boolean
+}
+
+/** Uma reunião na lista: a gravação e, se já existir, a transcrição. */
+export interface MeetingSummary {
+  id: string
+  /** Nome dado à mão ou gerado pelo Claude; nulo mostra só a data. */
+  title: string | null
+  durationSeconds: number | null
+  hasRecording: boolean
+  /** Arquivo da transcrição (.txt, ou .md nas reuniões antigas); nulo se não foi transcrita. */
+  fileName: string | null
+  participants: string[]
+  /** Vozes que ainda não têm nome. */
+  unknownVoices: number
+}
+
+export interface MeetingDetail extends MeetingSummary {
+  speakers: MeetingSpeaker[]
+  segments: TranscriptSegment[]
+  /** Texto das reuniões transcritas antes da separação de vozes, que não têm os dados acima. */
+  legacyText: string | null
+}
+
+/** O que fazer com uma voz de uma reunião. */
+export type SpeakerAssignment =
+  | { type: 'membro'; personId: string }
+  | { type: 'novo-membro'; name: string; consent: true }
+  | { type: 'nome'; name: string }
+  | { type: 'desconhecido' }
+
+export interface TeamMember {
+  id: string
   name: string
+  /** Quantas amostras de voz estão guardadas. Zero: ainda não dá para reconhecer a pessoa. */
+  voiceSamples: number
+  /** Quando o usuário confirmou que a pessoa concordou em ter a voz guardada. */
+  consentAt: string | null
+}
+
+export interface TeamState {
+  /** Como o usuário aparece nas transcrições. */
+  selfName: string
+  members: TeamMember[]
+}
+
+export interface ModelStatus {
+  /** Modelo de fala, obrigatório para transcrever. */
   installed: boolean
-  /** Tamanho total do download, em bytes. */
+  /** Modelos de voz, para separar quem fala e reconhecer a equipe. */
+  voicesInstalled: boolean
+  /** Quanto falta baixar, em bytes. */
   downloadBytes: number
 }
 
@@ -101,19 +160,23 @@ export type Unsubscribe = () => void
 /** API que o preload expõe para a interface em `window.api`. */
 export interface DitoApi {
   getDataDir: () => Promise<string>
-  listMeetings: () => Promise<MeetingFile[]>
-  openMeeting: (fileName: string) => Promise<void>
   openDataDir: () => Promise<void>
 
   getRecorderState: () => Promise<RecorderState>
   onRecorderState: (listener: (state: RecorderState) => void) => Unsubscribe
-  /** Pede ao gravador para iniciar, pausar, retomar ou parar. Funciona de qualquer janela. */
+  /** Pede ao gravador para iniciar, pausar, mutar etc. Funciona de qualquer janela. */
   sendRecorderCommand: (command: RecorderCommand) => Promise<void>
-  /** Avisa quando a lista de gravações ou de reuniões mudou. */
+  /** Avisa quando reuniões, gravações ou a equipe mudaram. */
   onLibraryChanged: (listener: () => void) => Unsubscribe
   openMainWindow: () => Promise<void>
+  /** Botão flutuante na tela. Escondido, o app continua no ícone ao lado do relógio. */
+  getWidgetVisible: () => Promise<boolean>
+  setWidgetVisible: (visible: boolean) => Promise<void>
+  onWidgetVisibility: (listener: (visible: boolean) => void) => Unsubscribe
 
   // Usados só pela janela que grava (o botão flutuante).
+  /** Arraste do botão flutuante: a posição é calculada no processo principal, pelo cursor. */
+  dragWidget: (phase: 'inicio' | 'movendo' | 'fim') => void
   onRecorderCommand: (listener: (command: RecorderCommand) => void) => Unsubscribe
   publishRecorderState: (state: RecorderState) => void
   startRecording: () => Promise<RecordingInfo>
@@ -121,16 +184,32 @@ export interface DitoApi {
   sendAudioChunk: (track: TrackName, pcm: ArrayBuffer) => void
   stopRecording: () => Promise<RecordingResult>
 
-  listRecordings: () => Promise<RecordingSummary[]>
+  listMeetings: () => Promise<MeetingSummary[]>
+  getMeeting: (id: string) => Promise<MeetingDetail>
+  openMeetingFile: (id: string) => Promise<void>
   openRecordingDir: (id: string) => Promise<void>
+  assignSpeaker: (id: string, speaker: SpeakerKey, assignment: SpeakerAssignment) => Promise<void>
+  /** Nome vazio volta a mostrar só a data. */
+  renameMeeting: (id: string, title: string) => Promise<void>
+  /** Pede ao Claude Code do computador um nome pelo que foi falado. */
+  generateMeetingTitle: (id: string) => Promise<void>
+  /** Manda áudio, dados e transcrição para a Lixeira do Windows. */
+  deleteMeeting: (id: string) => Promise<void>
+
+  getTeam: () => Promise<TeamState>
+  setSelfName: (name: string) => Promise<void>
+  addTeamMember: (name: string, consent: true) => Promise<void>
+  renameTeamMember: (id: string, name: string) => Promise<void>
+  removeTeamMember: (id: string) => Promise<void>
+  forgetTeamVoice: (id: string) => Promise<void>
 
   getModelStatus: () => Promise<ModelStatus>
   downloadModel: () => Promise<void>
   onModelDownloadProgress: (listener: (progress: DownloadProgress) => void) => Unsubscribe
 
   /**
-   * Põe gravações na fila de transcrição; cada uma vira uma reunião em Markdown. Gravações
-   * novas entram sozinhas na fila quando a gravação para.
+   * Põe gravações na fila de transcrição; cada uma vira uma reunião em .txt. Gravações novas
+   * entram sozinhas na fila quando a gravação para.
    */
   queueTranscriptions: (ids: string[]) => Promise<void>
   getTranscriptionQueue: () => Promise<TranscriptionJobStatus[]>

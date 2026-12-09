@@ -1,6 +1,6 @@
 // Regras que deixam a transcrição legível: juntar trechos de fala antes de enviar ao modelo,
-// descartar o que é só "hum" e agrupar falas seguidas da mesma trilha em parágrafos.
-// Não depende do Electron nem do modelo, para poder ser lido e ajustado isoladamente.
+// dividir o texto entre as vozes, descartar o que é só "hum" e agrupar falas seguidas da mesma
+// pessoa em parágrafos. Não depende do Electron nem do modelo.
 import { RECORDING_SAMPLE_RATE, type TranscriptSegment } from '../../shared/types'
 
 const SECOND = RECORDING_SAMPLE_RATE
@@ -25,12 +25,42 @@ export interface SpeechChunk {
   samples: Float32Array
 }
 
+/** Onde cada trecho juntado está dentro do bloco e na gravação, em amostras. */
+interface BlockPart {
+  offset: number
+  start: number
+  length: number
+}
+
 /** Bloco pronto para o modelo: um ou mais trechos de fala juntados. */
 export interface SpeechBlock {
   /** Início e fim reais na gravação, em segundos. */
   start: number
   end: number
   samples: Float32Array
+  parts: BlockPart[]
+}
+
+/**
+ * Converte um instante dentro do bloco (como o modelo o vê, com as pausas encurtadas) no
+ * instante real da gravação, em segundos.
+ */
+export function blockTimeToRecording(block: SpeechBlock, seconds: number): number {
+  const position = seconds * SECOND
+  let part = block.parts[0]
+  for (const candidate of block.parts) {
+    if (candidate.offset <= position) {
+      part = candidate
+      continue
+    }
+    // Entre dois trechos há um silêncio encurtado. O modelo marca a palavra uns décimos antes
+    // de ela soar, então algo que cai nesse silêncio é o começo do trecho seguinte, que muitas
+    // vezes é de outra pessoa.
+    if (position > part.offset + part.length) return candidate.start / SECOND
+    break
+  }
+  const inside = Math.min(Math.max(position - part.offset, 0), part.length)
+  return (part.start + inside) / SECOND
 }
 
 /**
@@ -40,6 +70,7 @@ export interface SpeechBlock {
  */
 export class SpeechJoiner {
   private parts: Float32Array[] = []
+  private map: BlockPart[] = []
   private start = 0
   /** Fim real, em amostras, do último trecho juntado. */
   private end = 0
@@ -59,6 +90,11 @@ export class SpeechJoiner {
 
       if (fits && (gap <= JOIN_GAP || (short && gap <= SHORT_JOIN_GAP))) {
         if (silence > 0) this.parts.push(new Float32Array(silence))
+        this.map.push({
+          offset: this.length + silence,
+          start: chunk.start,
+          length: chunk.samples.length
+        })
         this.parts.push(chunk.samples)
         this.length += silence + chunk.samples.length
         this.speech += chunk.samples.length
@@ -69,6 +105,7 @@ export class SpeechJoiner {
     }
 
     this.parts = [chunk.samples]
+    this.map = [{ offset: 0, start: chunk.start, length: chunk.samples.length }]
     this.start = chunk.start
     this.end = chunk.start + chunk.samples.length
     this.length = chunk.samples.length
@@ -85,8 +122,10 @@ export class SpeechJoiner {
       samples.set(part, offset)
       offset += part.length
     }
+    const parts = this.map
     this.parts = []
-    this.emit({ start: this.start / SECOND, end: this.end / SECOND, samples })
+    this.map = []
+    this.emit({ start: this.start / SECOND, end: this.end / SECOND, samples, parts })
   }
 }
 
@@ -131,13 +170,74 @@ export function removeFillers(text: string): string {
     .trim()
 }
 
-/** Falas da mesma trilha separadas por até esta pausa ficam no mesmo parágrafo. */
+interface Word {
+  /** Instante real em que a palavra começa, em segundos. */
+  start: number
+  text: string
+  speaker: string
+}
+
+/**
+ * Divide o texto de um bloco entre as vozes, palavra por palavra, usando o horário de cada
+ * pedaço de palavra que o modelo devolve. `speakerAt` diz quem falava num instante da gravação.
+ */
+export function splitBlock(
+  block: SpeechBlock,
+  track: TranscriptSegment['track'],
+  tokens: string[],
+  timestamps: number[],
+  speakerAt: (time: number) => string
+): TranscriptSegment[] {
+  // Pedaços que começam com espaço iniciam uma palavra; os outros continuam a anterior.
+  const words: Word[] = []
+  tokens.forEach((token, i) => {
+    const last = words.at(-1)
+    if (last && !token.startsWith(' ')) {
+      last.text += token
+      return
+    }
+    const start = blockTimeToRecording(block, timestamps[i] ?? 0)
+    words.push({ start, text: token, speaker: speakerAt(start) })
+  })
+
+  // Uma palavra sozinha entre falas de outra voz quase sempre é o limite da troca de voz
+  // marcado alguns décimos de segundo antes ou depois: ela fica com a voz vizinha.
+  for (let i = 0; i < words.length; i++) {
+    const before = words[i - 1]?.speaker
+    const after = words[i + 1]?.speaker
+    const alone = words[i].speaker !== before && words[i].speaker !== after
+    if (alone && (before ?? after)) words[i].speaker = (before ?? after)!
+  }
+
+  const segments: TranscriptSegment[] = []
+  for (const word of words) {
+    const last = segments.at(-1)
+    if (last && last.speaker === word.speaker) {
+      last.text += word.text
+    } else {
+      if (last) last.end = word.start
+      segments.push({
+        track,
+        speaker: word.speaker,
+        start: word.start,
+        end: block.end,
+        text: word.text
+      })
+    }
+  }
+
+  return segments
+    .map((segment) => ({ ...segment, text: removeFillers(segment.text) }))
+    .filter((segment) => segment.text.length > 0)
+}
+
+/** Falas da mesma pessoa separadas por até esta pausa ficam no mesmo parágrafo. */
 const PARAGRAPH_GAP = 3
 /** Um parágrafo não passa desta duração, para o horário de cada um continuar útil. */
 const PARAGRAPH_MAX = 90
 
 /**
- * Agrupa em parágrafos as falas seguidas da mesma trilha. Espera as falas já em ordem de
+ * Agrupa em parágrafos as falas seguidas da mesma pessoa. Espera as falas já em ordem de
  * início, com as duas trilhas intercaladas.
  */
 export function toParagraphs(segments: TranscriptSegment[]): TranscriptSegment[] {
@@ -146,7 +246,7 @@ export function toParagraphs(segments: TranscriptSegment[]): TranscriptSegment[]
     const last = paragraphs.at(-1)
     if (
       last &&
-      last.track === segment.track &&
+      last.speaker === segment.speaker &&
       segment.start - last.end <= PARAGRAPH_GAP &&
       segment.end - last.start <= PARAGRAPH_MAX
     ) {

@@ -11,8 +11,6 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscr
 // Única ponte entre a interface e o processo principal.
 const api: DitoApi = {
   getDataDir: () => ipcRenderer.invoke('data:getDir'),
-  listMeetings: () => ipcRenderer.invoke('meetings:list'),
-  openMeeting: (fileName) => ipcRenderer.invoke('meetings:open', fileName),
   openDataDir: () => ipcRenderer.invoke('data:openDir'),
 
   getRecorderState: () => ipcRenderer.invoke('recorder:getState'),
@@ -20,15 +18,33 @@ const api: DitoApi = {
   sendRecorderCommand: (command) => ipcRenderer.invoke('recorder:command', command),
   onLibraryChanged: (listener) => subscribe<void>('library:changed', () => listener()),
   openMainWindow: () => ipcRenderer.invoke('app:openMain'),
+  getWidgetVisible: () => ipcRenderer.invoke('widget:getVisible'),
+  setWidgetVisible: (visible) => ipcRenderer.invoke('widget:setVisible', visible),
+  onWidgetVisibility: (listener) => subscribe('widget:visibility', listener),
 
+  dragWidget: (phase) => ipcRenderer.send('widget:drag', phase),
   onRecorderCommand: (listener) => subscribe('recorder:command', listener),
   publishRecorderState: (state) => ipcRenderer.send('recorder:state', state),
   startRecording: () => ipcRenderer.invoke('recording:start'),
   sendAudioChunk: (track, pcm) => ipcRenderer.send('recording:chunk', track, pcm),
   stopRecording: () => ipcRenderer.invoke('recording:stop'),
 
-  listRecordings: () => ipcRenderer.invoke('recording:list'),
+  listMeetings: () => ipcRenderer.invoke('meetings:list'),
+  getMeeting: (id) => ipcRenderer.invoke('meetings:get', id),
+  openMeetingFile: (id) => ipcRenderer.invoke('meetings:openFile', id),
   openRecordingDir: (id) => ipcRenderer.invoke('recording:openDir', id),
+  assignSpeaker: (id, speaker, assignment) =>
+    ipcRenderer.invoke('meetings:assignSpeaker', id, speaker, assignment),
+  renameMeeting: (id, title) => ipcRenderer.invoke('meetings:rename', id, title),
+  generateMeetingTitle: (id) => ipcRenderer.invoke('meetings:generateTitle', id),
+  deleteMeeting: (id) => ipcRenderer.invoke('meetings:delete', id),
+
+  getTeam: () => ipcRenderer.invoke('team:get'),
+  setSelfName: (name) => ipcRenderer.invoke('team:setSelfName', name),
+  addTeamMember: (name, consent) => ipcRenderer.invoke('team:add', name, consent),
+  renameTeamMember: (id, name) => ipcRenderer.invoke('team:rename', id, name),
+  removeTeamMember: (id) => ipcRenderer.invoke('team:remove', id),
+  forgetTeamVoice: (id) => ipcRenderer.invoke('team:forgetVoice', id),
 
   getModelStatus: () => ipcRenderer.invoke('model:status'),
   downloadModel: () => ipcRenderer.invoke('model:download'),

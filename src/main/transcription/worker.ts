@@ -8,8 +8,12 @@ import {
   type TrackName,
   type TranscriptSegment
 } from '../../shared/types'
-import { removeFillers, SpeechJoiner, toParagraphs, type SpeechBlock } from './cleanup'
+import { SpeechJoiner, splitBlock, toParagraphs, type SpeechBlock } from './cleanup'
 import type { TranscriptionJob, WorkerMessage } from './protocol'
+import { separateSpeakers, speakerAt, type FoundSpeaker } from './speakers'
+
+/** Parte do progresso que cabe à separação de vozes, quando ela roda. */
+const SPEAKERS_SHARE = 0.5
 
 const WAV_HEADER_BYTES = 44
 const VAD_WINDOW = 512
@@ -64,6 +68,7 @@ function transcribeTrack(
   path: string,
   job: TranscriptionJob,
   recognizer: OfflineRecognizer,
+  whoSpeaks: (time: number) => string,
   onBytes: (bytes: number) => void
 ): TranscriptSegment[] {
   const segments: TranscriptSegment[] = []
@@ -73,9 +78,8 @@ function transcribeTrack(
     const stream = recognizer.createStream()
     stream.acceptWaveform({ samples: block.samples, sampleRate: RECORDING_SAMPLE_RATE })
     recognizer.decode(stream)
-    const text = removeFillers(recognizer.getResult(stream).text)
-    if (!text) return
-    segments.push({ track, start: block.start, end: block.end, text })
+    const result = recognizer.getResult(stream)
+    segments.push(...splitBlock(block, track, result.tokens, result.timestamps, whoSpeaks))
   }
 
   // Os trechos do detector de voz são juntados antes de ir ao modelo: trecho curto e sozinho
@@ -137,32 +141,78 @@ function fileBytes(path: string): number {
   }
 }
 
-function run(job: TranscriptionJob): TranscriptSegment[] {
+/** Lê uma trilha inteira; a separação de vozes precisa do áudio todo de uma vez. */
+function readTrack(path: string): Float32Array {
+  const file = openSync(path, 'r')
+  try {
+    const bytes = Buffer.alloc(Math.max(0, fstatSync(file).size - WAV_HEADER_BYTES))
+    readSync(file, bytes, 0, bytes.length, WAV_HEADER_BYTES)
+    const samples = new Float32Array(bytes.length >> 1)
+    for (let i = 0; i < samples.length; i++) samples[i] = bytes.readInt16LE(i * 2) / 0x8000
+    return samples
+  } finally {
+    closeSync(file)
+  }
+}
+
+function run(job: TranscriptionJob): { segments: TranscriptSegment[]; speakers: FoundSpeaker[] } {
+  const share = job.voices ? SPEAKERS_SHARE : 0
   const totalBytes = TRACK_NAMES.reduce((sum, track) => sum + fileBytes(job.tracks[track]), 0)
   let doneBytes = 0
   let lastReported = 0
 
-  const onBytes = (bytes: number): void => {
-    doneBytes += bytes
-    const fraction = totalBytes > 0 ? doneBytes / totalBytes : 1
-    if (fraction - lastReported >= 0.01) {
+  const report = (fraction: number): void => {
+    if (fraction - lastReported >= 0.01 || fraction === 1) {
       lastReported = fraction
       send({ type: 'progress', fraction })
     }
   }
+  const onBytes = (bytes: number): void => {
+    doneBytes += bytes
+    report(share + (1 - share) * (totalBytes > 0 ? doneBytes / totalBytes : 1))
+  }
+
+  // Primeiro separa as vozes da trilha dos outros, para saber quem fala em cada momento.
+  let voices: FoundSpeaker[] = []
+  let whoSpeaksInSystem: (time: number) => string = () => 'outros'
+  if (job.voices) {
+    const separated = separateSpeakers(
+      readTrack(job.tracks.sistema),
+      job.voices,
+      job.numThreads,
+      job.team
+    )
+    if (separated.turns.length > 0) {
+      voices = separated.speakers
+      whoSpeaksInSystem = (time: number): string => speakerAt(separated.turns, time) ?? 'outros'
+    }
+    report(share)
+  }
 
   const recognizer = createRecognizer(job)
+  const whoSpeaks: Record<TrackName, (time: number) => string> = {
+    microfone: () => 'eu',
+    sistema: whoSpeaksInSystem
+  }
   const segments = TRACK_NAMES.flatMap((track) =>
-    transcribeTrack(track, job.tracks[track], job, recognizer, onBytes)
+    transcribeTrack(track, job.tracks[track], job, recognizer, whoSpeaks[track], onBytes)
   )
 
+  // Só ficam as vozes que disseram alguma coisa reconhecível.
+  const spoken = new Map<string, number>()
+  for (const s of segments) spoken.set(s.speaker, (spoken.get(s.speaker) ?? 0) + s.end - s.start)
+  const extra = ['eu', 'outros']
+    .filter((key) => spoken.has(key))
+    .map((key) => ({ key, seconds: spoken.get(key)!, voiceprint: null, personId: null }))
+  const speakers = [...extra, ...voices.filter((voice) => spoken.has(voice.key))]
+
   // Intercala as duas trilhas na ordem em que as falas aconteceram e junta em parágrafos.
-  return toParagraphs(segments.sort((a, b) => a.start - b.start))
+  return { segments: toParagraphs(segments.sort((a, b) => a.start - b.start)), speakers }
 }
 
 process.parentPort.once('message', (event: { data: TranscriptionJob }) => {
   try {
-    send({ type: 'done', segments: run(event.data) })
+    send({ type: 'done', ...run(event.data) })
   } catch (error) {
     send({ type: 'error', message: error instanceof Error ? error.message : String(error) })
   }

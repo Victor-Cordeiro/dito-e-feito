@@ -1,7 +1,12 @@
 import { app, Menu, nativeImage, Tray } from 'electron'
 import icon from '../../resources/icon.png?asset'
 import type { RecorderStatus } from '../shared/types'
-import { isWidgetVisible, setWidgetVisible, showMainWindow } from './windows'
+import {
+  isWidgetVisible,
+  onWidgetVisibilityChange,
+  setWidgetVisible,
+  showMainWindow
+} from './windows'
 
 let tray: Tray | null = null
 
@@ -34,6 +39,8 @@ export function createTray(): void {
   tray.setToolTip(STATUS_LABELS.parado)
   tray.setContextMenu(buildMenu())
   tray.on('click', showMainWindow)
+  // O "x" do botão flutuante e a janela principal também mudam a visibilidade: o menu acompanha.
+  onWidgetVisibilityChange(() => tray?.setContextMenu(buildMenu()))
 }
 
 export function setTrayStatus(status: RecorderStatus): void {

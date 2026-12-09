@@ -1,10 +1,12 @@
-import { BrowserWindow, screen, shell } from 'electron'
+import { BrowserWindow, screen, shell, type Point } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { getSettings, updateWidgetSettings } from './settings'
 
-const WIDGET_SIZE = { width: 232, height: 56 }
+// Cabe o estado mais largo: alça, tempo, "pausado" e cinco botões (mudo, retomar, parar, abrir,
+// esconder).
+const WIDGET_SIZE = { width: 352, height: 56 }
 const WIDGET_MARGIN = 24
 
 let mainWindow: BrowserWindow | null = null
@@ -33,10 +35,11 @@ export function showMainWindow(): void {
   }
 
   const window = new BrowserWindow({
-    width: 960,
-    height: 720,
-    minWidth: 640,
-    minHeight: 480,
+    // Largura para a lista e a reunião aberta lado a lado; abaixo de 900 px vira uma coluna.
+    width: 1120,
+    height: 760,
+    minWidth: 420,
+    minHeight: 520,
     show: false,
     title: 'Dito e Feito',
     icon,
@@ -59,20 +62,22 @@ export function showMainWindow(): void {
   loadView(window, 'principal')
 }
 
-/** Usa a posição salva se ela ainda cabe em algum monitor; senão, o canto inferior direito. */
+/**
+ * Traz a posição para dentro da área útil do monitor mais próximo (sem a barra de tarefas), para
+ * o botão nunca ficar escondido ou cortado.
+ */
+function insideScreen(point: Point): Point {
+  const { workArea } = screen.getDisplayNearestPoint(point)
+  return {
+    x: Math.min(Math.max(point.x, workArea.x), workArea.x + workArea.width - WIDGET_SIZE.width),
+    y: Math.min(Math.max(point.y, workArea.y), workArea.y + workArea.height - WIDGET_SIZE.height)
+  }
+}
+
+/** A posição salva, trazida para dentro da tela; sem posição salva, o canto inferior direito. */
 function widgetPosition(): { x: number; y: number } {
   const saved = getSettings().widget.position
-  if (saved) {
-    const visible = screen.getAllDisplays().some(({ workArea }) => {
-      return (
-        saved.x >= workArea.x &&
-        saved.y >= workArea.y &&
-        saved.x + WIDGET_SIZE.width <= workArea.x + workArea.width &&
-        saved.y + WIDGET_SIZE.height <= workArea.y + workArea.height
-      )
-    })
-    if (visible) return saved
-  }
+  if (saved) return insideScreen(saved)
 
   const { workArea } = screen.getPrimaryDisplay()
   return {
@@ -131,11 +136,57 @@ export function isWidgetVisible(): boolean {
   return getSettings().widget.visible
 }
 
+let dragOrigin: { window: Point; cursor: Point } | null = null
+
+/**
+ * Arraste do botão flutuante. A página só avisa quando o arraste começa, anda e termina; a
+ * posição vem daqui, da janela e do cursor reais. A área de arrastar do Electron falha em
+ * janelas transparentes sem moldura no Windows, e a posição que a página enxerga chega
+ * atrasada depois que a janela se move.
+ */
+export function dragWidget(phase: unknown): void {
+  if (!widgetWindow) return
+  const cursor = screen.getCursorScreenPoint()
+
+  if (phase === 'inicio') {
+    const [x, y] = widgetWindow.getPosition()
+    dragOrigin = { window: { x, y }, cursor }
+    return
+  }
+  if (!dragOrigin) return
+
+  const target = {
+    x: dragOrigin.window.x + cursor.x - dragOrigin.cursor.x,
+    y: dragOrigin.window.y + cursor.y - dragOrigin.cursor.y
+  }
+  // Durante o arraste a janela segue o cursor livremente; ao soltar, volta para dentro da tela.
+  const position = phase === 'fim' ? insideScreen(target) : target
+  widgetWindow.setPosition(position.x, position.y)
+  if (phase === 'fim') {
+    dragOrigin = null
+    updateWidgetSettings({ position })
+  }
+}
+
+const visibilityListeners = new Set<(visible: boolean) => void>()
+
+/** Avisa quando o botão flutuante é mostrado ou escondido (o menu do ícone acompanha). */
+export function onWidgetVisibilityChange(listener: (visible: boolean) => void): void {
+  visibilityListeners.add(listener)
+}
+
+/**
+ * Mostra ou esconde o botão flutuante. Escondido, ele continua gravando se estiver gravando: a
+ * janela só some da tela. A escolha fica salva para a próxima vez que o app abrir.
+ */
 export function setWidgetVisible(visible: boolean): void {
   updateWidgetSettings({ visible })
-  if (!widgetWindow) return
-  if (visible) widgetWindow.showInactive()
-  else widgetWindow.hide()
+  if (widgetWindow) {
+    if (visible) widgetWindow.showInactive()
+    else widgetWindow.hide()
+  }
+  broadcast('widget:visibility', visible)
+  visibilityListeners.forEach((listener) => listener(visible))
 }
 
 /** Envia uma mensagem para a janela que grava. */
@@ -147,6 +198,11 @@ export function sendToWidget(channel: string, payload?: unknown): void {
 /** Envia uma mensagem para todas as janelas abertas. */
 export function broadcast(channel: string, payload?: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(channel, payload)
+    if (window.isDestroyed() || window.webContents.isDestroyed()) continue
+    try {
+      window.webContents.send(channel, payload)
+    } catch {
+      // A janela está fechando: não há mais ninguém para avisar.
+    }
   }
 }

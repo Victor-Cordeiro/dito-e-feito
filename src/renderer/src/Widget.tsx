@@ -2,20 +2,36 @@ import { useSyncExternalStore } from 'react'
 import type { RecorderCommand } from '../../shared/types'
 import { getRecorderHost } from './audio/recorder-host'
 import { formatDuration } from './format'
+import { Icon, type IconName } from './icons'
+import { useWindowDrag } from './useWindowDrag'
 
-function Icon({ path }: { path: string }): React.JSX.Element {
+function WidgetButton({
+  icon,
+  label,
+  onClick,
+  className = '',
+  pressed,
+  disabled
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  className?: string
+  pressed?: boolean
+  disabled?: boolean
+}): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-      <path d={path} fill="currentColor" />
-    </svg>
+    <button
+      className={`widget-button ${className}`}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+    >
+      <Icon name={icon} size={className.includes('widget-hide') ? 15 : 18} />
+    </button>
   )
-}
-
-const ICONS = {
-  pausar: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
-  retomar: 'M8 5v14l11-7z',
-  parar: 'M6.5 6.5h11v11h-11z',
-  abrir: 'M5 5h6v2H7v10h10v-4h2v6H5zM14 5h5v5h-2V8.4l-5.3 5.3-1.4-1.4L15.6 7H14z'
 }
 
 /**
@@ -26,13 +42,23 @@ function Widget(): React.JSX.Element {
   const host = getRecorderHost()
   const state = useSyncExternalStore(host.subscribe, host.getState)
 
-  const run = (command: RecorderCommand) => () => host.handle(command)
+  const run = (command: RecorderCommand) => (): void => host.handle(command)
 
-  const { status, elapsedSeconds, error } = state
+  const { status, elapsedSeconds, error, micMuted } = state
   const active = status === 'gravando' || status === 'pausado'
+  const drag = useWindowDrag()
 
+  // A pílula inteira arrasta a janela, menos os botões. A alça à esquerda e o espaço livre
+  // garantem um lugar para segurar em qualquer estado.
   return (
-    <div className={`widget widget-${status}`} title={error ?? undefined}>
+    <div
+      className={`widget widget-${status}${drag.dragging ? ' dragging' : ''}`}
+      title={error ?? undefined}
+      {...drag.handlers}
+    >
+      <span className="widget-grip" title="Arraste para mover" aria-hidden="true">
+        <Icon name="grip" size={16} />
+      </span>
       {active || status === 'finalizando' ? (
         <>
           <span className="widget-status" role="status">
@@ -41,24 +67,28 @@ function Widget(): React.JSX.Element {
             {status === 'pausado' && <span className="widget-note">pausado</span>}
             {status === 'finalizando' && <span className="widget-note">salvando</span>}
           </span>
+          {active && (
+            <WidgetButton
+              icon={micMuted ? 'micOff' : 'mic'}
+              label={micMuted ? 'Ligar o meu microfone' : 'Mutar o meu microfone'}
+              className={micMuted ? 'widget-muted' : ''}
+              pressed={micMuted}
+              onClick={run(micMuted ? 'desmutar' : 'mutar')}
+            />
+          )}
           {status === 'gravando' && (
-            <button className="widget-button" onClick={run('pausar')} title="Pausar gravação">
-              <Icon path={ICONS.pausar} />
-            </button>
+            <WidgetButton icon="pause" label="Pausar gravação" onClick={run('pausar')} />
           )}
           {status === 'pausado' && (
-            <button className="widget-button" onClick={run('retomar')} title="Retomar gravação">
-              <Icon path={ICONS.retomar} />
-            </button>
+            <WidgetButton icon="play" label="Retomar gravação" onClick={run('retomar')} />
           )}
-          <button
-            className="widget-button widget-stop"
+          <WidgetButton
+            icon="stop"
+            label="Parar e salvar a gravação"
+            className="widget-stop"
             onClick={run('parar')}
             disabled={status === 'finalizando'}
-            title="Parar e salvar a gravação"
-          >
-            <Icon path={ICONS.parar} />
-          </button>
+          />
         </>
       ) : (
         <button
@@ -74,13 +104,22 @@ function Widget(): React.JSX.Element {
           {status === 'iniciando' ? 'Iniciando…' : error ? 'Tentar de novo' : 'Gravar'}
         </button>
       )}
-      <button
-        className="widget-button"
+      {!active && status !== 'finalizando' && <span className="widget-space" aria-hidden="true" />}
+      <WidgetButton
+        icon="open"
+        label="Abrir o Dito e Feito"
         onClick={() => window.api.openMainWindow()}
-        title="Abrir o Dito e Feito"
-      >
-        <Icon path={ICONS.abrir} />
-      </button>
+      />
+      <WidgetButton
+        icon="close"
+        label={
+          active
+            ? 'Esconder (a gravação continua; volta pelo ícone ao lado do relógio)'
+            : 'Esconder (volta pelo ícone ao lado do relógio)'
+        }
+        className="widget-hide"
+        onClick={() => void window.api.setWidgetVisible(false)}
+      />
     </div>
   )
 }

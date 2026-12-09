@@ -76,7 +76,11 @@ export function createRecorder(publish: (state: RecorderState) => void): Recorde
 
     const levels = { ...state.levels }
     for (const track of TRACK_NAMES) {
-      const { pcm, level } = toPcm16(event.data[track])
+      // No mudo, a trilha do microfone grava silêncio: a linha do tempo continua alinhada com a
+      // dos outros, e a sua voz não entra na gravação.
+      const muted = track === 'microfone' && state.micMuted
+      const samples = muted ? new Float32Array(event.data[track].length) : event.data[track]
+      const { pcm, level } = toPcm16(samples)
       window.api.sendAudioChunk(track, pcm.buffer)
       levels[track] = level
     }
@@ -142,6 +146,10 @@ export function createRecorder(publish: (state: RecorderState) => void): Recorde
         update({ status: 'pausado', levels: IDLE_RECORDER_STATE.levels })
       } else if (command === 'retomar' && state.status === 'pausado') {
         update({ status: 'gravando' })
+      } else if (command === 'mutar' || command === 'desmutar') {
+        if (state.status === 'gravando' || state.status === 'pausado') {
+          update({ micMuted: command === 'mutar' })
+        }
       }
     }
   }
