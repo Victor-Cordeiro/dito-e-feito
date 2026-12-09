@@ -7,7 +7,9 @@ import {
   type RecorderCommand,
   type RecorderState,
   type RecordingSummary,
-  type TrackName
+  type TrackName,
+  type TranscriptionFailure,
+  type TranscriptionJobStatus
 } from '../../shared/types'
 import { errorMessage } from './errors'
 import { formatDuration, formatMegabytes } from './format'
@@ -190,67 +192,77 @@ function RecordingsCard({
   recordings: RecordingSummary[]
   model: ModelStatus | null
 }): React.JSX.Element {
-  /** Progresso (0 a 1) de cada gravação que está sendo transcrita agora. */
-  const [running, setRunning] = useState<Record<string, number>>({})
+  // A fila vive no processo principal: inclui as gravações que entraram sozinhas ao parar.
+  const [queue, setQueue] = useState<TranscriptionJobStatus[]>([])
+  const [failures, setFailures] = useState<TranscriptionFailure[]>([])
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(
-    () =>
-      window.api.onTranscriptionProgress(({ id, fraction }) =>
-        setRunning((current) => (id in current ? { ...current, [id]: fraction } : current))
-      ),
-    []
-  )
-
-  const transcribe = async (id: string): Promise<void> => {
-    setError(null)
-    setRunning((current) => ({ ...current, [id]: 0 }))
-    try {
-      await window.api.transcribeRecording(id)
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setRunning((current) => {
-        const rest = { ...current }
-        delete rest[id]
-        return rest
-      })
+  useEffect(() => {
+    window.api.getTranscriptionQueue().then(setQueue)
+    const offQueue = window.api.onTranscriptionQueue(setQueue)
+    const offFailed = window.api.onTranscriptionFailed((failure) =>
+      setFailures((current) => [...current.filter((f) => f.id !== failure.id), failure])
+    )
+    return () => {
+      offQueue()
+      offFailed()
     }
+  }, [])
+
+  const jobs = new Map(queue.map((job) => [job.id, job]))
+  const pending = recordings.filter((r) => !r.transcribed && !jobs.has(r.id))
+
+  const transcribe = (ids: string[]): void => {
+    setError(null)
+    setFailures((current) => current.filter((f) => !ids.includes(f.id)))
+    window.api.queueTranscriptions(ids).catch((e) => setError(errorMessage(e)))
   }
 
   return (
     <section className="card">
       <div className="card-title">
         <h2>Gravações</h2>
+        {model?.installed && pending.length > 1 && (
+          <button onClick={() => transcribe(pending.map((r) => r.id))}>
+            Transcrever pendentes ({pending.length})
+          </button>
+        )}
       </div>
 
       {model && !model.installed && <ModelNotice model={model} />}
 
       {error && <p className="error">Não foi possível transcrever: {error}</p>}
+      {failures.map((failure) => (
+        <p className="error" key={failure.id}>
+          Não foi possível transcrever a gravação de {dateFormat.format(recordingDate(failure.id))}:{' '}
+          {failure.message}
+        </p>
+      ))}
 
       {recordings.length === 0 ? (
         <p className="muted">Nenhuma gravação ainda.</p>
       ) : (
         <ul className="rows">
           {recordings.map((recording) => {
-            const fraction = running[recording.id]
-            const isRunning = fraction !== undefined
+            const job = jobs.get(recording.id)
             return (
               <li key={recording.id}>
                 <div className="row-main">
                   <span>{dateFormat.format(recordingDate(recording.id))}</span>
                   <span className="muted small">{formatDuration(recording.durationSeconds)}</span>
                 </div>
-                {isRunning ? (
+                {job?.state === 'transcrevendo' ? (
                   <div className="row-progress">
-                    <ProgressBar fraction={fraction} label="Transcrição" />
-                    <span className="muted small">{Math.round(fraction * 100)}%</span>
+                    <ProgressBar fraction={job.fraction} label="Transcrição" />
+                    <span className="muted small">{Math.round(job.fraction * 100)}%</span>
                   </div>
+                ) : job ? (
+                  <span className="muted small">Na fila</span>
                 ) : (
                   <div className="actions">
                     {recording.transcribed && <span className="tag">Transcrita</span>}
                     <button
-                      onClick={() => transcribe(recording.id)}
+                      onClick={() => transcribe([recording.id])}
                       disabled={!model?.installed}
                       title={model?.installed ? undefined : 'Baixe o modelo de fala primeiro'}
                     >

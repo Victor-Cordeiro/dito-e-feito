@@ -15,7 +15,7 @@ import {
   stopRecording
 } from './recording'
 import { ensureDataDirs, getDataDir, listMeetings } from './storage'
-import { transcribeRecording } from './transcription'
+import { getTranscriptionQueue, initTranscription, queueTranscriptions } from './transcription'
 import { createTray, setTrayStatus } from './tray'
 import { broadcast, createWidgetWindow, sendToWidget, showMainWindow } from './windows'
 
@@ -61,6 +61,10 @@ function registerIpc(): void {
   ipcMain.handle('recording:stop', async () => {
     const result = await stopRecording()
     broadcast('library:changed')
+    // A gravação entra sozinha na fila de transcrição, se o modelo já estiver baixado.
+    getModelStatus()
+      .then((model) => (model.installed ? queueTranscriptions([result.id]) : undefined))
+      .catch((error) => console.error('Não foi possível pôr a gravação na fila:', error))
     return result
   })
   ipcMain.handle('recording:list', () => listRecordings())
@@ -74,13 +78,18 @@ function registerIpc(): void {
     broadcast('library:changed')
   })
 
-  ipcMain.handle('transcription:run', async (event, id: string) => {
-    const meeting = await transcribeRecording(id, (fraction) => {
-      if (!event.sender.isDestroyed()) event.sender.send('transcription:progress', { id, fraction })
-    })
-    broadcast('library:changed')
-    return meeting
+  initTranscription({
+    onQueueChanged: (queue) => broadcast('transcription:queue', queue),
+    onFinished: () => broadcast('library:changed'),
+    onFailed: (failure) => broadcast('transcription:failed', failure)
   })
+  ipcMain.handle('transcription:queue', async (_event, ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      throw new Error('Lista de gravações inválida.')
+    }
+    await queueTranscriptions(ids)
+  })
+  ipcMain.handle('transcription:getQueue', () => getTranscriptionQueue())
 }
 
 /**

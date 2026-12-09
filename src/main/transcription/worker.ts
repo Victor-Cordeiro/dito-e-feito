@@ -8,6 +8,7 @@ import {
   type TrackName,
   type TranscriptSegment
 } from '../../shared/types'
+import { removeFillers, SpeechJoiner, toParagraphs, type SpeechBlock } from './cleanup'
 import type { TranscriptionJob, WorkerMessage } from './protocol'
 
 const WAV_HEADER_BYTES = 44
@@ -68,23 +69,24 @@ function transcribeTrack(
   const segments: TranscriptSegment[] = []
   const vad = createVad(job)
 
+  const decode = (block: SpeechBlock): void => {
+    const stream = recognizer.createStream()
+    stream.acceptWaveform({ samples: block.samples, sampleRate: RECORDING_SAMPLE_RATE })
+    recognizer.decode(stream)
+    const text = removeFillers(recognizer.getResult(stream).text)
+    if (!text) return
+    segments.push({ track, start: block.start, end: block.end, text })
+  }
+
+  // Os trechos do detector de voz são juntados antes de ir ao modelo: trecho curto e sozinho
+  // é onde o modelo mais erra o idioma.
+  const joiner = new SpeechJoiner(decode)
+
   const drain = (): void => {
     while (!vad.isEmpty()) {
-      const speech = vad.front(false)
+      // `false` devolve uma cópia das amostras, que pode ficar guardada até o bloco fechar.
+      joiner.push(vad.front(false))
       vad.pop()
-
-      const stream = recognizer.createStream()
-      stream.acceptWaveform({ samples: speech.samples, sampleRate: RECORDING_SAMPLE_RATE })
-      recognizer.decode(stream)
-      const text = recognizer.getResult(stream).text.trim()
-      if (!text) continue
-
-      segments.push({
-        track,
-        start: speech.start / RECORDING_SAMPLE_RATE,
-        end: (speech.start + speech.samples.length) / RECORDING_SAMPLE_RATE,
-        text
-      })
     }
   }
 
@@ -118,6 +120,7 @@ function transcribeTrack(
 
     vad.flush()
     drain()
+    joiner.flush()
   } finally {
     closeSync(file)
   }
@@ -153,8 +156,8 @@ function run(job: TranscriptionJob): TranscriptSegment[] {
     transcribeTrack(track, job.tracks[track], job, recognizer, onBytes)
   )
 
-  // Intercala as duas trilhas na ordem em que as falas aconteceram.
-  return segments.sort((a, b) => a.start - b.start)
+  // Intercala as duas trilhas na ordem em que as falas aconteceram e junta em parágrafos.
+  return toParagraphs(segments.sort((a, b) => a.start - b.start))
 }
 
 process.parentPort.once('message', (event: { data: TranscriptionJob }) => {

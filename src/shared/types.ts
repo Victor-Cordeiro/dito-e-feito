@@ -82,10 +82,17 @@ export interface DownloadProgress {
   totalBytes: number
 }
 
-export interface TranscriptionProgress {
+/** Uma gravação na fila de transcrição. As gravações são transcritas uma de cada vez. */
+export interface TranscriptionJobStatus {
   id: string
+  state: 'na-fila' | 'transcrevendo'
   /** De 0 a 1. */
   fraction: number
+}
+
+export interface TranscriptionFailure {
+  id: string
+  message: string
 }
 
 /** Cancela a inscrição feita por um `on...`. */
@@ -121,7 +128,12 @@ export interface DitoApi {
   downloadModel: () => Promise<void>
   onModelDownloadProgress: (listener: (progress: DownloadProgress) => void) => Unsubscribe
 
-  /** Transcreve uma gravação e salva a reunião em Markdown. */
-  transcribeRecording: (id: string) => Promise<MeetingFile>
-  onTranscriptionProgress: (listener: (progress: TranscriptionProgress) => void) => Unsubscribe
+  /**
+   * Põe gravações na fila de transcrição; cada uma vira uma reunião em Markdown. Gravações
+   * novas entram sozinhas na fila quando a gravação para.
+   */
+  queueTranscriptions: (ids: string[]) => Promise<void>
+  getTranscriptionQueue: () => Promise<TranscriptionJobStatus[]>
+  onTranscriptionQueue: (listener: (queue: TranscriptionJobStatus[]) => void) => Unsubscribe
+  onTranscriptionFailed: (listener: (failure: TranscriptionFailure) => void) => Unsubscribe
 }

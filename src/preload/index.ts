@@ -34,8 +34,10 @@ const api: DitoApi = {
   downloadModel: () => ipcRenderer.invoke('model:download'),
   onModelDownloadProgress: (listener) => subscribe('model:downloadProgress', listener),
 
-  transcribeRecording: (id) => ipcRenderer.invoke('transcription:run', id),
-  onTranscriptionProgress: (listener) => subscribe('transcription:progress', listener)
+  queueTranscriptions: (ids) => ipcRenderer.invoke('transcription:queue', ids),
+  getTranscriptionQueue: () => ipcRenderer.invoke('transcription:getQueue'),
+  onTranscriptionQueue: (listener) => subscribe('transcription:queue', listener),
+  onTranscriptionFailed: (listener) => subscribe('transcription:failed', listener)
 }
 
 if (process.contextIsolated) {
