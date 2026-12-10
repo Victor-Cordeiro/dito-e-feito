@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { RecorderCommand } from '../../shared/types'
 import { getRecorderHost } from './audio/recorder-host'
 import { formatDuration } from './format'
@@ -47,11 +47,25 @@ function Widget(): React.JSX.Element {
   const { status, elapsedSeconds, error, micMuted, micSilent } = state
   const active = status === 'gravando' || status === 'pausado'
   const drag = useWindowDrag()
+  const pill = useRef<HTMLDivElement>(null)
 
-  // A pílula inteira arrasta a janela, menos os botões. A alça à esquerda e o espaço livre
-  // garantem um lugar para segurar em qualquer estado.
+  // A janela tem a largura da pílula: mede a cada mudança de conteúdo e avisa o processo principal.
+  useEffect(() => {
+    const element = pill.current
+    if (!element) return
+    const observer = new ResizeObserver(() => {
+      // 4 px de folga de cada lado, como no CSS (.widget).
+      window.api.resizeWidget(Math.ceil(element.getBoundingClientRect().width) + 8)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // A pílula inteira arrasta a janela, menos os botões. A alça à esquerda garante um lugar para
+  // segurar em qualquer estado.
   return (
     <div
+      ref={pill}
       className={`widget widget-${status}${drag.dragging ? ' dragging' : ''}`}
       title={error ?? undefined}
       {...drag.handlers}
@@ -113,7 +127,6 @@ function Widget(): React.JSX.Element {
           {status === 'iniciando' ? 'Iniciando…' : error ? 'Tentar de novo' : 'Gravar'}
         </button>
       )}
-      {!active && status !== 'finalizando' && <span className="widget-space" aria-hidden="true" />}
       <WidgetButton
         icon="open"
         label="Abrir o Dito e Feito"

@@ -23,6 +23,7 @@ const api: DitoApi = {
   onWidgetVisibility: (listener) => subscribe('widget:visibility', listener),
 
   dragWidget: (phase) => ipcRenderer.send('widget:drag', phase),
+  resizeWidget: (width) => ipcRenderer.send('widget:size', width),
   onRecorderCommand: (listener) => subscribe('recorder:command', listener),
   publishRecorderState: (state) => ipcRenderer.send('recorder:state', state),
   startRecording: () => ipcRenderer.invoke('recording:start'),

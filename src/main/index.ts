@@ -46,6 +46,7 @@ import {
   createWidgetWindow,
   dragWidget,
   isWidgetVisible,
+  resizeWidget,
   sendToWidget,
   setWidgetVisible,
   showMainWindow
@@ -75,6 +76,7 @@ function registerIpc(): void {
     setWidgetVisible(visible === true)
   )
   ipcMain.on('widget:drag', (_event, phase: unknown) => dragWidget(phase))
+  ipcMain.on('widget:size', (_event, width: unknown) => resizeWidget(width))
 
   ipcMain.handle('data:getDir', () => getDataDir())
   ipcMain.handle('data:openDir', () => openFolder(getDataDir()))

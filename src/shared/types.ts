@@ -192,6 +192,8 @@ export interface DitoApi {
   // Usados só pela janela que grava (o botão flutuante).
   /** Arraste do botão flutuante: a posição é calculada no processo principal, pelo cursor. */
   dragWidget: (phase: 'inicio' | 'movendo' | 'fim') => void
+  /** A janela do botão flutuante acompanha a largura da pílula, que muda com o estado. */
+  resizeWidget: (width: number) => void
   onRecorderCommand: (listener: (command: RecorderCommand) => void) => Unsubscribe
   publishRecorderState: (state: RecorderState) => void
   startRecording: () => Promise<RecordingInfo>

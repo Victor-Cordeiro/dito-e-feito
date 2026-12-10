@@ -4,9 +4,10 @@ import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { getSettings, updateWidgetSettings } from './settings'
 
-// Cabe o estado mais largo: alça, tempo, "pausado" e cinco botões (mudo, retomar, parar, abrir,
-// esconder).
-const WIDGET_SIZE = { width: 352, height: 56 }
+// A largura acompanha a pílula (resizeWidget): estreita parada, mais larga gravando. Este é só o
+// tamanho inicial, perto do estado parado.
+const WIDGET_SIZE = { width: 200, height: 56 }
+const WIDGET_WIDTH_LIMITS = { min: 120, max: 480 }
 const WIDGET_MARGIN = 24
 
 let mainWindow: BrowserWindow | null = null
@@ -66,10 +67,10 @@ export function showMainWindow(): void {
  * Traz a posição para dentro da área útil do monitor mais próximo (sem a barra de tarefas), para
  * o botão nunca ficar escondido ou cortado.
  */
-function insideScreen(point: Point): Point {
+function insideScreen(point: Point, width = currentWidgetWidth()): Point {
   const { workArea } = screen.getDisplayNearestPoint(point)
   return {
-    x: Math.min(Math.max(point.x, workArea.x), workArea.x + workArea.width - WIDGET_SIZE.width),
+    x: Math.min(Math.max(point.x, workArea.x), workArea.x + workArea.width - width),
     y: Math.min(Math.max(point.y, workArea.y), workArea.y + workArea.height - WIDGET_SIZE.height)
   }
 }
@@ -130,6 +131,27 @@ export function createWidgetWindow(): void {
   })
 
   loadView(window, 'flutuante')
+}
+
+function currentWidgetWidth(): number {
+  return widgetWindow?.getBounds().width ?? WIDGET_SIZE.width
+}
+
+/**
+ * Ajusta a largura da janela à da pílula, que a página mede. O lado direito fica no lugar (abrir
+ * e esconder não saem de baixo do mouse, e ao parar de gravar ela volta exatamente para onde
+ * estava); se crescer além da tela, a janela volta para dentro dela.
+ */
+export function resizeWidget(width: unknown): void {
+  if (!widgetWindow || typeof width !== 'number' || !Number.isFinite(width)) return
+  const next = Math.round(
+    Math.min(Math.max(width, WIDGET_WIDTH_LIMITS.min), WIDGET_WIDTH_LIMITS.max)
+  )
+  const bounds = widgetWindow.getBounds()
+  if (next === bounds.width) return
+  const anchored = { x: bounds.x + bounds.width - next, y: bounds.y }
+  const position = dragOrigin ? anchored : insideScreen(anchored, next)
+  widgetWindow.setBounds({ x: position.x, y: position.y, width: next, height: bounds.height })
 }
 
 export function isWidgetVisible(): boolean {
