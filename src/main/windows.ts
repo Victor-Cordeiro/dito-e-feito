@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell, type Point } from 'electron'
+import { BrowserWindow, screen, shell, type Point, type Rectangle } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -12,6 +12,8 @@ const WIDGET_MARGIN = 24
 
 let mainWindow: BrowserWindow | null = null
 let widgetWindow: BrowserWindow | null = null
+/** Largura da pílula, medida pela página. Nunca lida da janela, que o Windows pode ter esticado. */
+let widgetWidth = WIDGET_SIZE.width
 
 function preloadPath(): string {
   return join(__dirname, '../preload/index.js')
@@ -67,7 +69,7 @@ export function showMainWindow(): void {
  * Traz a posição para dentro da área útil do monitor mais próximo (sem a barra de tarefas), para
  * o botão nunca ficar escondido ou cortado.
  */
-function insideScreen(point: Point, width = currentWidgetWidth()): Point {
+function insideScreen(point: Point, width = widgetWidth): Point {
   const { workArea } = screen.getDisplayNearestPoint(point)
   return {
     x: Math.min(Math.max(point.x, workArea.x), workArea.x + workArea.width - width),
@@ -122,6 +124,13 @@ export function createWidgetWindow(): void {
   window.on('ready-to-show', () => {
     if (getSettings().widget.visible) window.showInactive()
   })
+  // O Windows reescala a janela quando ela passa para um monitor com outra escala (100% e 125%,
+  // por exemplo), e o tamanho errado ia se acumulando: em 10/12 o botão virou uma coluna da
+  // altura da tela. O tamanho certo é sempre o daqui.
+  window.on('resize', () => {
+    const bounds = window.getBounds()
+    if (!sizeIsRight(bounds)) window.setBounds({ x: bounds.x, y: bounds.y, ...widgetSize() })
+  })
   window.on('moved', () => {
     const [x, y] = window.getPosition()
     updateWidgetSettings({ position: { x, y } })
@@ -133,8 +142,24 @@ export function createWidgetWindow(): void {
   loadView(window, 'flutuante')
 }
 
-function currentWidgetWidth(): number {
-  return widgetWindow?.getBounds().width ?? WIDGET_SIZE.width
+function widgetSize(): { width: number; height: number } {
+  return { width: widgetWidth, height: WIDGET_SIZE.height }
+}
+
+/** Num monitor com escala, o Windows arredonda o tamanho em 1 ou 2 px; isso não é erro. */
+function sizeIsRight(bounds: Rectangle): boolean {
+  return (
+    Math.abs(bounds.width - widgetWidth) <= 2 && Math.abs(bounds.height - WIDGET_SIZE.height) <= 2
+  )
+}
+
+/** Põe o botão no lugar, sempre com o tamanho certo. */
+function placeWidget(position: Point): void {
+  if (!widgetWindow) return
+  const bounds = { ...position, ...widgetSize() }
+  widgetWindow.setBounds(bounds)
+  // Ao mudar de monitor, o Windows pode reescalar a janela logo depois: aplica de novo.
+  if (!sizeIsRight(widgetWindow.getBounds())) widgetWindow.setBounds(bounds)
 }
 
 /**
@@ -147,11 +172,11 @@ export function resizeWidget(width: unknown): void {
   const next = Math.round(
     Math.min(Math.max(width, WIDGET_WIDTH_LIMITS.min), WIDGET_WIDTH_LIMITS.max)
   )
-  const bounds = widgetWindow.getBounds()
-  if (next === bounds.width) return
-  const anchored = { x: bounds.x + bounds.width - next, y: bounds.y }
-  const position = dragOrigin ? anchored : insideScreen(anchored, next)
-  widgetWindow.setBounds({ x: position.x, y: position.y, width: next, height: bounds.height })
+  if (next === widgetWidth) return
+  const [x, y] = widgetWindow.getPosition()
+  const anchored = { x: x + widgetWidth - next, y }
+  widgetWidth = next
+  placeWidget(dragOrigin ? anchored : insideScreen(anchored))
 }
 
 export function isWidgetVisible(): boolean {
@@ -183,7 +208,7 @@ export function dragWidget(phase: unknown): void {
   }
   // Durante o arraste a janela segue o cursor livremente; ao soltar, volta para dentro da tela.
   const position = phase === 'fim' ? insideScreen(target) : target
-  widgetWindow.setPosition(position.x, position.y)
+  placeWidget(position)
   if (phase === 'fim') {
     dragOrigin = null
     updateWidgetSettings({ position })

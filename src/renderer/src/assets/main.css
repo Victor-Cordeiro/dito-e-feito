@@ -1820,10 +1820,11 @@ body.widget-window {
   --widget-red: #ff5f56;
   --widget-attention: #f1c46b;
 
-  /* Do tamanho do conteúdo; a janela acompanha a largura (Widget.tsx). */
+  /* Do tamanho do conteúdo; a janela acompanha a largura (Widget.tsx). Altura fixa: se o Windows
+     esticar a janela, a pílula não estica junto. */
   position: fixed;
   top: 4px;
-  bottom: 4px;
+  height: 48px;
   left: 4px;
   width: max-content;
   display: flex;
