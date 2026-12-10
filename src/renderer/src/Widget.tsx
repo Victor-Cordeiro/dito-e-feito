@@ -44,7 +44,7 @@ function Widget(): React.JSX.Element {
 
   const run = (command: RecorderCommand) => (): void => host.handle(command)
 
-  const { status, elapsedSeconds, error, micMuted } = state
+  const { status, elapsedSeconds, error, micMuted, micSilent } = state
   const active = status === 'gravando' || status === 'pausado'
   const drag = useWindowDrag()
 
@@ -66,6 +66,15 @@ function Widget(): React.JSX.Element {
             <span className="widget-time">{formatDuration(elapsedSeconds)}</span>
             {status === 'pausado' && <span className="widget-note">pausado</span>}
             {status === 'finalizando' && <span className="widget-note">salvando</span>}
+            {status === 'gravando' && micSilent && (
+              <span
+                className="widget-note widget-warning"
+                role="alert"
+                title="O microfone parou de mandar som. O app está tentando reconectar."
+              >
+                sem som
+              </span>
+            )}
           </span>
           {active && (
             <WidgetButton

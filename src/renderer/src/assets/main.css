@@ -366,6 +366,11 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
+.recorder-note.recorder-warning {
+  color: var(--attention);
+  font-weight: 600;
+}
+
 .recording-dot {
   width: 10px;
   height: 10px;
@@ -1041,6 +1046,7 @@ body.widget-window {
   --widget-muted: #b4b1a8;
   --widget-hover: rgba(255, 255, 255, 0.14);
   --widget-red: #ff5f56;
+  --widget-attention: #f1c46b;
 
   position: fixed;
   inset: 4px;
@@ -1146,6 +1152,11 @@ body.widget-window {
   color: var(--widget-muted);
   font-weight: 400;
   font-size: 12.5px;
+}
+
+.widget .widget-warning {
+  color: var(--widget-attention);
+  font-weight: 600;
 }
 
 .widget .widget-button {

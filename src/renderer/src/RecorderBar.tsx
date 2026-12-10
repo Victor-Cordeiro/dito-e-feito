@@ -19,7 +19,7 @@ const METER_LABELS: Record<TrackName, string> = {
 
 /** Controles de gravação do topo. Fazem o mesmo que o botão flutuante. */
 export function RecorderBar(): React.JSX.Element {
-  const { status, elapsedSeconds, levels, micMuted, error } = useRecorderState()
+  const { status, elapsedSeconds, levels, micMuted, micSilent, error } = useRecorderState()
   const [commandError, setCommandError] = useState<string | null>(null)
 
   const send = (command: RecorderCommand) => (): void => {
@@ -58,6 +58,15 @@ export function RecorderBar(): React.JSX.Element {
         {formatDuration(elapsedSeconds)}
         {status === 'pausado' && <span className="recorder-note">pausado</span>}
         {status === 'finalizando' && <span className="recorder-note">salvando</span>}
+        {status === 'gravando' && micSilent && (
+          <span
+            className="recorder-note recorder-warning"
+            role="alert"
+            title="O microfone parou de mandar som. O app está tentando reconectar; confira o fone ou o microfone padrão do Windows."
+          >
+            microfone sem som
+          </span>
+        )}
       </span>
       {status === 'gravando' && (
         <span className="meters" aria-hidden="true">

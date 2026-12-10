@@ -34,6 +34,11 @@ export interface RecorderState {
   elapsedSeconds: number
   /** Microfone no mudo: a trilha do usuário grava silêncio, a dos outros continua. */
   micMuted: boolean
+  /**
+   * O microfone entrega silêncio absoluto há alguns segundos sem estar no mudo: o aparelho caiu
+   * ou foi trocado. O gravador tenta reconectar sozinho; a interface avisa enquanto durar.
+   */
+  micSilent: boolean
   /** Nível RMS (0 a 1) de cada trilha no último bloco de áudio. */
   levels: Record<TrackName, number>
   error: string | null
@@ -44,6 +49,7 @@ export const IDLE_RECORDER_STATE: RecorderState = {
   status: 'parado',
   elapsedSeconds: 0,
   micMuted: false,
+  micSilent: false,
   levels: { microfone: 0, sistema: 0 },
   error: null,
   lastResult: null
