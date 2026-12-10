@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   IDLE_RECORDER_STATE,
+  type DownloadProgress,
   type MeetingMatch,
   type MeetingSummary,
   type ModelStatus,
@@ -210,4 +211,29 @@ export function useWideScreen(minWidth: number): boolean {
     return () => media.removeEventListener('change', onChange)
   }, [query])
   return wide
+}
+
+/** Download dos modelos, com o progresso que o processo principal manda. */
+export function useModelDownload(totalBytes: number): {
+  progress: DownloadProgress | null
+  error: string | null
+  download: () => void
+} {
+  const [progress, setProgress] = useState<DownloadProgress | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => window.api.onModelDownloadProgress(setProgress), [])
+
+  const download = (): void => {
+    setError(null)
+    setProgress({ receivedBytes: 0, totalBytes })
+    window.api.downloadModel().then(
+      () => setProgress(null),
+      (e: unknown) => {
+        setProgress(null)
+        setError(errorMessage(e))
+      }
+    )
+  }
+  return { progress, error, download }
 }

@@ -12,6 +12,11 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): Unsubscr
 const api: DitoApi = {
   getDataDir: () => ipcRenderer.invoke('data:getDir'),
   openDataDir: () => ipcRenderer.invoke('data:openDir'),
+  openAppDataDir: () => ipcRenderer.invoke('data:openAppDir'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
+  getClaudeStatus: () => ipcRenderer.invoke('claude:status'),
+  openClaudeLogin: () => ipcRenderer.invoke('claude:login'),
 
   getRecorderState: () => ipcRenderer.invoke('recorder:getState'),
   onRecorderState: (listener) => subscribe('recorder:state', listener),

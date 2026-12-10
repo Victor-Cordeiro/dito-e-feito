@@ -1,7 +1,9 @@
 import { app, shell, desktopCapturer, ipcMain, session } from 'electron'
+import { join } from 'path'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import {
   IDLE_RECORDER_STATE,
+  type AppSettings,
   type RecorderCommand,
   type RecorderState,
   type RecorderStatus
@@ -25,7 +27,8 @@ import {
   startRecording,
   stopRecording
 } from './recording'
-import { ensureDataDirs, getDataDir } from './storage'
+import { getSettings, updateAutomation } from './settings'
+import { ensureDataDirs, getDataDir, getMeetingsDir } from './storage'
 import {
   addMember,
   forgetVoice,
@@ -40,6 +43,7 @@ import {
   queueTranscriptions,
   removeFromQueue
 } from './transcription'
+import { getClaudeStatus, openClaudeLogin } from './titles'
 import { createTray, setTrayStatus } from './tray'
 import {
   broadcast,
@@ -64,6 +68,19 @@ const RECORDER_COMMANDS: readonly RecorderCommand[] = [
 /** Último estado publicado pelo gravador, para janelas que abrem depois. */
 let recorderState: RecorderState = IDLE_RECORDER_STATE
 
+function appSettings(): AppSettings {
+  const settings = getSettings()
+  return {
+    autoTranscribe: settings.autoTranscribe,
+    autoTitle: settings.autoTitle,
+    // Fora do app instalado, o Windows abriria o Electron puro, sem o app.
+    openAtLogin: app.isPackaged ? app.getLoginItemSettings().openAtLogin : null,
+    version: app.getVersion(),
+    transcriptsDir: getMeetingsDir(),
+    appDataDir: app.getPath('userData')
+  }
+}
+
 async function openFolder(path: string): Promise<void> {
   const error = await shell.openPath(path)
   if (error) throw new Error(error)
@@ -80,6 +97,18 @@ function registerIpc(): void {
 
   ipcMain.handle('data:getDir', () => getDataDir())
   ipcMain.handle('data:openDir', () => openFolder(getDataDir()))
+  ipcMain.handle('data:openAppDir', () => openFolder(app.getPath('userData')))
+
+  ipcMain.handle('settings:get', () => appSettings())
+  ipcMain.handle('settings:update', (_event, patch: Record<string, unknown>) => {
+    updateAutomation(patch ?? {})
+    if (app.isPackaged && typeof patch?.openAtLogin === 'boolean') {
+      app.setLoginItemSettings({ openAtLogin: patch.openAtLogin })
+    }
+    return appSettings()
+  })
+  ipcMain.handle('claude:status', () => getClaudeStatus())
+  ipcMain.handle('claude:login', () => openClaudeLogin())
 
   // A interface só manda ids e escolhas; os caminhos são sempre montados aqui.
   ipcMain.handle('meetings:list', () => listMeetings())
@@ -146,7 +175,9 @@ function registerIpc(): void {
   ipcMain.handle('recording:stop', async () => {
     const result = await stopRecording()
     broadcast('library:changed')
-    // A gravação entra sozinha na fila de transcrição, se o modelo já estiver baixado.
+    // A gravação entra sozinha na fila de transcrição, se o modelo já estiver baixado e a
+    // pessoa não tiver desligado isso nas Configurações.
+    if (!getSettings().autoTranscribe) return result
     getModelStatus()
       .then((model) => (model.installed ? queueTranscriptions([result.id]) : undefined))
       .catch((error) => console.error('Não foi possível pôr a gravação na fila:', error))
@@ -188,6 +219,13 @@ function registerSystemAudioCapture(): void {
       () => callback({})
     )
   })
+}
+
+// Os dados ficam sempre em %APPDATA%/dito-e-feito, no app instalado e no de desenvolvimento.
+// O nome do produto ("Dito e Feito") mudaria a pasta no instalado. Os testes passam
+// --user-data-dir para ter um perfil separado, e isso vale mais.
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', join(app.getPath('appData'), 'dito-e-feito'))
 }
 
 // Só uma cópia do app roda por vez: abrir o atalho de novo traz a janela principal para a frente.

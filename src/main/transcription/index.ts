@@ -8,6 +8,7 @@ import type {
 import { generateMeetingTitle, writeMeeting } from '../meetings'
 import { getModelPaths, getModelStatus, getVoiceModelPaths, MODEL_NAME } from '../models'
 import { getRecording } from '../recording'
+import { getSettings } from '../settings'
 import { getTeamVoices } from '../team'
 import type { TranscriptionJob, WorkerMessage } from './protocol'
 import type { FoundSpeaker } from './speakers'
@@ -111,10 +112,12 @@ async function processQueue(): Promise<void> {
         // O nome vem depois, sem segurar a fila: se o Claude não estiver disponível, a reunião
         // fica só com a data e pode ganhar nome à mão ou pelo menu.
         const id = job.id
-        generateMeetingTitle(id, true).then(
-          () => hooks?.onFinished(id),
-          (error) => console.error(`Sem nome automático para ${id}:`, error.message)
-        )
+        if (getSettings().autoTitle) {
+          generateMeetingTitle(id, true).then(
+            () => hooks?.onFinished(id),
+            (error) => console.error(`Sem nome automático para ${id}:`, error.message)
+          )
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         hooks?.onFailed({ id: job.id, message })

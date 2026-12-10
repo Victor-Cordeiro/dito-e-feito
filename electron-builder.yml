@@ -9,10 +9,17 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{docs,scripts}/**'
+  - '!CLAUDE.md'
 asarUnpack:
   - resources/**
+  # O sherpa-onnx carrega um .node e DLLs, que o Windows só abre fora do .asar.
+  - node_modules/sherpa-onnx-*/**
 win:
   executableName: dito-e-feito
+  target:
+    - target: nsis
+      arch: x64
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}

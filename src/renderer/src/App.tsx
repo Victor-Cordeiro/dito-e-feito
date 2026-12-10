@@ -6,16 +6,18 @@ import { Icon, type IconName } from './icons'
 import { Logo } from './Logo'
 import { MeetingPage } from './MeetingPage'
 import { RecorderBar } from './RecorderBar'
+import { SettingsPage } from './SettingsPage'
 import { TeamPage } from './TeamPage'
 import { TranscriptsPage } from './TranscriptsPage'
 import { useConfirm } from './useConfirm'
 
-type Module = 'inicio' | 'transcricoes' | 'equipe'
+type Module = 'inicio' | 'transcricoes' | 'equipe' | 'config'
 
 const MODULES: { id: Module; label: string; icon: IconName }[] = [
   { id: 'inicio', label: 'Início', icon: 'home' },
   { id: 'transcricoes', label: 'Transcrições', icon: 'transcripts' },
-  { id: 'equipe', label: 'Equipe', icon: 'team' }
+  { id: 'equipe', label: 'Equipe', icon: 'team' },
+  { id: 'config', label: 'Configurações', icon: 'settings' }
 ]
 
 function App(): React.JSX.Element {
@@ -123,8 +125,10 @@ function App(): React.JSX.Element {
               dateFilter={dateFilter}
               onDateFilter={setDateFilter}
             />
-          ) : (
+          ) : module === 'equipe' ? (
             <TeamPage library={library} confirm={confirm} />
+          ) : (
+            <SettingsPage library={library} />
           )}
           {library.error && <p className="error">{library.error}</p>}
         </main>

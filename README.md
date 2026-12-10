@@ -8,6 +8,34 @@ foi dito em tarefas.
 gravações localmente, separa as vozes de quem está do outro lado, reconhece as pessoas da equipe
 pela voz e salva cada reunião em `.txt`. O agente de tarefas ainda não existe.
 
+## Instalar (Windows)
+
+Precisa do [Node.js](https://nodejs.org) 22 ou mais novo e do Git.
+
+```powershell
+git clone https://github.com/Victor-Cordeiro/dito-e-feito.git
+cd dito-e-feito
+npm install
+npm run build:win
+```
+
+O instalador sai em `dist/dito-e-feito-<versão>-setup.exe`. Abra e ele instala só para o seu
+usuário (sem pedir administrador), com atalho na Área de Trabalho e no menu Iniciar. Como o
+instalador não é assinado, o Windows pode mostrar "O Windows protegeu o computador": clique em
+"Mais informações" e depois em "Executar assim mesmo".
+
+Depois de instalar, abra **Configurações** no app:
+
+1. **Modelos de fala e de voz**: clique em Baixar (cerca de 700 MB, uma vez só). Sem isso o app
+   grava, mas não transcreve.
+2. **Claude Code** (opcional, para o nome automático das reuniões): instale o
+   [Claude Code](https://docs.claude.com/pt/docs/claude-code/setup) e clique em Entrar; o login
+   é com a sua conta, num terminal que o app abre. Sem ele, as reuniões ficam com a data e a hora.
+3. Em **Equipe**, escreva o seu nome e cadastre quem participa das suas reuniões.
+
+Os dados de quem já usava a versão de desenvolvimento continuam valendo: o app instalado usa as
+mesmas pastas.
+
 ## Como usar
 
 - **Botão flutuante**: uma pílula pequena, sempre por cima das outras janelas, com gravar, mudo,

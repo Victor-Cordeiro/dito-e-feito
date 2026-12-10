@@ -173,9 +173,39 @@ export interface TranscriptionFailure {
 export type Unsubscribe = () => void
 
 /** API que o preload expõe para a interface em `window.api`. */
+/** O que a tela Configurações mostra e altera. */
+export interface AppSettings {
+  /** Pôr a gravação na fila de transcrição assim que ela para. */
+  autoTranscribe: boolean
+  /** Pedir ao Claude Code um nome para a reunião logo depois de transcrever. */
+  autoTitle: boolean
+  /** Abrir junto com o Windows. Nulo fora do app instalado, onde não faz sentido. */
+  openAtLogin: boolean | null
+  version: string
+  /** Onde ficam os .txt (Documentos). */
+  transcriptsDir: string
+  /** Onde ficam áudio, vozes, equipe e modelos (fora da nuvem). */
+  appDataDir: string
+}
+
+export type SettingsPatch = Partial<Pick<AppSettings, 'autoTranscribe' | 'autoTitle'>> & {
+  openAtLogin?: boolean
+}
+
+export interface ClaudeStatus {
+  installed: boolean
+  /** Nulo quando não deu para saber. */
+  loggedIn: boolean | null
+}
+
 export interface DitoApi {
   getDataDir: () => Promise<string>
   openDataDir: () => Promise<void>
+  openAppDataDir: () => Promise<void>
+  getSettings: () => Promise<AppSettings>
+  updateSettings: (patch: SettingsPatch) => Promise<AppSettings>
+  getClaudeStatus: () => Promise<ClaudeStatus>
+  openClaudeLogin: () => Promise<void>
 
   getRecorderState: () => Promise<RecorderState>
   onRecorderState: (listener: (state: RecorderState) => void) => Unsubscribe

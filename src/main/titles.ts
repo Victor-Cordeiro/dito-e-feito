@@ -70,6 +70,55 @@ function friendlyError(message: string): string {
   return `O Claude não conseguiu gerar o nome: ${message}`
 }
 
+/**
+ * Se o Claude Code está instalado e logado (`claude auth status`), para a tela Configurações.
+ * `loggedIn` fica nulo quando não deu para saber (resposta inesperada ou demora).
+ */
+export function getClaudeStatus(): Promise<{ installed: boolean; loggedIn: boolean | null }> {
+  const claude = findClaude()
+  if (!claude) return Promise.resolve({ installed: false, loggedIn: false })
+
+  return new Promise((resolve) => {
+    const child = spawn(claude.exe, [...claude.prefix, 'auth', 'status'], { windowsHide: true })
+    let out = ''
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve({ installed: true, loggedIn: null })
+    }, 20_000)
+    child.stdout.on('data', (chunk) => (out += chunk))
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve({ installed: true, loggedIn: null })
+    })
+    child.on('close', () => {
+      clearTimeout(timer)
+      try {
+        const status = JSON.parse(out) as { loggedIn?: unknown }
+        resolve({
+          installed: true,
+          loggedIn: typeof status.loggedIn === 'boolean' ? status.loggedIn : null
+        })
+      } catch {
+        resolve({ installed: true, loggedIn: null })
+      }
+    })
+  })
+}
+
+/**
+ * Abre um terminal com `claude auth login` para a própria pessoa entrar com a conta dela. O app
+ * nunca vê nem guarda a senha: o login acontece no navegador, pelo Claude Code.
+ */
+export function openClaudeLogin(): void {
+  const claude = findClaude()
+  if (!claude) throw new Error('O Claude Code não foi encontrado neste computador.')
+  spawn('cmd.exe', ['/c', 'start', '"Claude Code"', 'cmd', '/k', `"${claude.exe}" auth login`], {
+    detached: true,
+    stdio: 'ignore',
+    windowsVerbatimArguments: true
+  }).unref()
+}
+
 /** Gera um título a partir das falas da reunião ("Nome: texto", uma por linha). */
 export function generateTitle(lines: string[]): Promise<string> {
   const claude = findClaude()

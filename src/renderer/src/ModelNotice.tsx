@@ -1,28 +1,12 @@
-import { useEffect, useState } from 'react'
-import type { DownloadProgress, ModelStatus } from '../../shared/types'
+import type { ModelStatus } from '../../shared/types'
 import { ProgressBar } from './components'
-import { errorMessage } from './errors'
 import { formatMegabytes } from './format'
+import { useModelDownload } from './hooks'
 import { Icon } from './icons'
 
 /** Aviso de que falta baixar um modelo, com o download no próprio aviso. */
 export function ModelNotice({ model }: { model: ModelStatus }): React.JSX.Element {
-  const [progress, setProgress] = useState<DownloadProgress | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => window.api.onModelDownloadProgress(setProgress), [])
-
-  const download = (): void => {
-    setError(null)
-    setProgress({ receivedBytes: 0, totalBytes: model.downloadBytes })
-    window.api.downloadModel().then(
-      () => setProgress(null),
-      (e: unknown) => {
-        setProgress(null)
-        setError(errorMessage(e))
-      }
-    )
-  }
+  const { progress, error, download } = useModelDownload(model.downloadBytes)
 
   const what = model.installed
     ? 'Faltam os modelos que separam quem fala'
