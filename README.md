@@ -10,7 +10,8 @@ pela voz e salva cada reunião em `.txt`. O agente de tarefas ainda não existe.
 
 ## Instalar (Windows)
 
-Precisa do [Node.js](https://nodejs.org) 22 ou mais novo e do Git.
+Precisa do Windows 10 ou 11 (64 bits), do [Node.js](https://nodejs.org) 22 ou mais novo e do
+[Git](https://git-scm.com).
 
 ```powershell
 git clone https://github.com/Victor-Cordeiro/dito-e-feito.git
@@ -55,8 +56,8 @@ mesmas pastas.
   - **Equipe**: as pessoas que aparecem sempre nas reuniões e o seu nome nas transcrições.
 - **Ícone ao lado do relógio**: o app continua rodando ali depois de fechar a janela principal.
   O menu do ícone abre a janela, mostra ou esconde o botão flutuante e encerra o app ("Sair").
-- **Atalho na Área de Trabalho**: `npm run atalho` cria o atalho "Dito e Feito". Enquanto não
-  existe instalador, ele abre a versão compilada em `out/`; depois de mudar o código, rode
+- **Atalho na Área de Trabalho**: o instalador cria um. Para quem desenvolve, `npm run atalho`
+  cria um atalho que abre a versão compilada em `out/`; depois de mudar o código, rode
   `npm run build` para o atalho abrir a versão nova.
 
 Pausar descarta o áudio das duas trilhas ao mesmo tempo, então elas continuam alinhadas. O mudo
@@ -113,15 +114,15 @@ Limites conhecidos:
 
 ## Tecnologias
 
-| Camada                | Escolha                                                              | Situação                     |
-| --------------------- | -------------------------------------------------------------------- | ---------------------------- |
-| App                   | Electron + TypeScript + React (electron-vite)                        | Em uso                       |
-| Instalador            | electron-builder (NSIS no Windows)                                   | Configurado, ainda não usado |
-| Captura de áudio      | `getUserMedia` (microfone) + loopback do Electron (sistema)          | Em uso (só Windows)          |
-| Transcrição           | sherpa-onnx com Parakeet TDT 0.6b v3 (CPU) e Silero VAD              | Em uso                       |
-| Separação de falantes | sherpa-onnx com pyannote segmentation 3.0 e CAM++ (VoxCeleb)         | Em uso                       |
-| Armazenamento         | `.txt` legível em Documentos; dados das vozes em JSON no `%APPDATA%` | Em uso                       |
-| Tarefas               | Claude, com saída estruturada                                        | A implementar                |
+| Camada                | Escolha                                                              | Situação               |
+| --------------------- | -------------------------------------------------------------------- | ---------------------- |
+| App                   | Electron + TypeScript + React (electron-vite)                        | Em uso                 |
+| Instalador            | electron-builder (NSIS no Windows)                                   | Em uso, sem assinatura |
+| Captura de áudio      | `getUserMedia` (microfone) + loopback do Electron (sistema)          | Em uso (só Windows)    |
+| Transcrição           | sherpa-onnx com Parakeet TDT 0.6b v3 (CPU) e Silero VAD              | Em uso                 |
+| Separação de falantes | sherpa-onnx com pyannote segmentation 3.0 e CAM++ (VoxCeleb)         | Em uso                 |
+| Armazenamento         | `.txt` legível em Documentos; dados das vozes em JSON no `%APPDATA%` | Em uso                 |
+| Tarefas               | Claude, com saída estruturada                                        | A implementar          |
 
 Não há hospedagem: o app roda inteiro na máquina de quem usa. Para distribuir a colegas, o
 instalador pode ser publicado nas Releases deste repositório.
@@ -137,7 +138,8 @@ instalador pode ser publicado nas Releases deste repositório.
 - [ ] Extrair tarefas com citação da transcrição e fila de aprovação
 - [ ] Identificar o projeto de cada reunião
 - [ ] Criar tarefas em ferramentas externas
-- [ ] Instalador e atualização automática para colegas
+- [x] Instalador para Windows e tela de Configurações
+- [ ] Instalador assinado, publicado nas Releases, com atualização automática
 
 ## Onde ficam os arquivos
 
@@ -177,8 +179,6 @@ gravações.
 - O modelo reconhece português (do Brasil e de Portugal), inglês e outros idiomas europeus
   sozinho; não há como forçar um idioma.
 - Nomes próprios e termos de projeto podem sair errados. O glossário do roteiro existe para isso.
-- Ao empacotar o instalador, a biblioteca nativa (`sherpa-onnx-node` e `sherpa-onnx-win-x64`)
-  precisa ficar fora do arquivo `asar`. Isso ainda não foi configurado.
 
 ## Pesquisa
 
