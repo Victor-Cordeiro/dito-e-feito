@@ -31,6 +31,7 @@ const api: DitoApi = {
 
   listMeetings: () => ipcRenderer.invoke('meetings:list'),
   getMeeting: (id) => ipcRenderer.invoke('meetings:get', id),
+  searchMeetings: (query) => ipcRenderer.invoke('meetings:search', query),
   openMeetingFile: (id) => ipcRenderer.invoke('meetings:openFile', id),
   openRecordingDir: (id) => ipcRenderer.invoke('recording:openDir', id),
   assignSpeaker: (id, speaker, assignment) =>

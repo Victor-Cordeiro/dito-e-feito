@@ -16,9 +16,14 @@ pela voz e salva cada reunião em `.txt`. O agente de tarefas ainda não existe.
   tarefas, e a posição fica salva. O "x" esconde a pílula, mesmo gravando: a gravação continua.
   Ela volta pelo menu do ícone ao lado do relógio ou pelo botão que aparece ao lado do Gravar na
   janela principal. É ela que grava, então a gravação continua com a janela principal fechada.
-- **Janela principal**:
-  - **Reuniões**: lista as reuniões com o que falta em cada uma (texto, vozes sem nome) e mostra
-    a reunião aberta com "Quem falou" e a transcrição. Tem os mesmos controles de gravação.
+- **Janela principal**: três módulos, na barra da esquerda (ou embaixo, com a janela estreita),
+  e os controles de gravação no topo.
+  - **Início**: atalhos para os módulos, o que está pendente (vozes sem nome, gravações sem
+    texto, transcrição em andamento) e as reuniões mais recentes.
+  - **Transcrições**: todas as reuniões, agrupadas por dia. A busca procura no nome, nas pessoas
+    e no que foi dito, e mostra o trecho; o filtro de data tem atalhos e um período livre. Cada
+    linha tem renomear, gerar nome, abrir o arquivo e apagar sem precisar abrir a reunião.
+    Aberta, a reunião mostra "Quem falou" e o texto em blocos por pessoa.
   - **Equipe**: as pessoas que aparecem sempre nas reuniões e o seu nome nas transcrições.
 - **Ícone ao lado do relógio**: o app continua rodando ali depois de fechar a janela principal.
   O menu do ícone abre a janela, mostra ou esconde o botão flutuante e encerra o app ("Sair").
@@ -31,7 +36,7 @@ grava silêncio só na trilha do microfone: a sua voz não entra, a dos outros c
 
 ## Nome da reunião e apagar
 
-No menu "⋯" da reunião aberta:
+Nos ícones de cada linha da lista e no topo da reunião aberta (no celular, no menu "⋯"):
 
 - **Renomear**: dá um nome à reunião. Nome vazio volta a mostrar só a data.
 - **Gerar nome com o Claude**: o nome sai do que foi falado. Isso também acontece sozinho logo
@@ -173,13 +178,14 @@ npm run dev
 
 Outros comandos:
 
-| Comando             | O que faz                                              |
-| ------------------- | ------------------------------------------------------ |
-| `npm run typecheck` | Verifica os tipos do processo principal e da interface |
-| `npm run lint`      | Roda o ESLint                                          |
-| `npm run build`     | Verifica os tipos e gera o app em `out/`               |
-| `npm run build:win` | Gera o instalador para Windows em `dist/`              |
-| `npm run atalho`    | Recria o atalho na Área de Trabalho                    |
+| Comando             | O que faz                                                   |
+| ------------------- | ----------------------------------------------------------- |
+| `npm run typecheck` | Verifica os tipos do processo principal e da interface      |
+| `npm run lint`      | Roda o ESLint                                               |
+| `npm run build`     | Verifica os tipos e gera o app em `out/`                    |
+| `npm run build:win` | Gera o instalador para Windows em `dist/`                   |
+| `npm run atalho`    | Recria o atalho na Área de Trabalho                         |
+| `npm run icones`    | Gera os ícones do app a partir de `scripts/icones/logo.svg` |
 
 ## Estrutura
 

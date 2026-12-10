@@ -14,7 +14,8 @@ import {
   getMeetingFilePath,
   listMeetings,
   renameMeeting,
-  rerenderAll
+  rerenderAll,
+  searchMeetings
 } from './meetings'
 import { downloadModel, getModelStatus } from './models'
 import {
@@ -81,6 +82,7 @@ function registerIpc(): void {
   // A interface só manda ids e escolhas; os caminhos são sempre montados aqui.
   ipcMain.handle('meetings:list', () => listMeetings())
   ipcMain.handle('meetings:get', (_event, id: string) => getMeeting(id))
+  ipcMain.handle('meetings:search', (_event, query: unknown) => searchMeetings(query))
   ipcMain.handle('meetings:openFile', async (_event, id: string) =>
     openFolder(await getMeetingFilePath(id))
   )

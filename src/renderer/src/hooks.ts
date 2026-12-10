@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   IDLE_RECORDER_STATE,
+  type MeetingMatch,
   type MeetingSummary,
   type ModelStatus,
   type RecorderState,
@@ -8,7 +9,9 @@ import {
   type TranscriptionFailure,
   type TranscriptionJobStatus
 } from '../../shared/types'
+import type { ConfirmOptions } from './components'
 import { errorMessage } from './errors'
+import { formatDay, untitledName } from './format'
 
 /** Acompanha o gravador, que vive na janela do botão flutuante. */
 export function useRecorderState(): RecorderState {
@@ -93,6 +96,97 @@ export function useLibrary(): Library {
     refresh,
     dismissFailure
   }
+}
+
+const SEARCH_DELAY_MS = 250
+
+/**
+ * Procura o assunto dentro do que foi dito, esperando a pessoa parar de digitar. Nulo enquanto
+ * não há busca (menos de 2 letras).
+ */
+export function useMeetingSearch(query: string): Map<string, MeetingMatch> | null {
+  const [result, setResult] = useState<{ query: string; matches: Map<string, MeetingMatch> }>()
+  const term = query.trim()
+
+  useEffect(() => {
+    if (term.length < 2) return
+    let current = true
+    const timer = setTimeout(() => {
+      window.api.searchMeetings(term).then(
+        (matches) =>
+          current && setResult({ query: term, matches: new Map(matches.map((m) => [m.id, m])) }),
+        () => current && setResult({ query: term, matches: new Map() })
+      )
+    }, SEARCH_DELAY_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [term])
+
+  if (term.length < 2) return null
+  // Enquanto a busca nova não volta, mostra a anterior (evita a lista piscar a cada letra).
+  return result?.matches ?? new Map()
+}
+
+export interface MeetingActions {
+  naming: boolean
+  error: string | null
+  clearError: () => void
+  rename: (title: string) => Promise<boolean>
+  generateName: () => void
+  remove: () => void
+}
+
+/** Renomear, gerar o nome com o Claude e apagar: usado na lista e na reunião aberta. */
+export function useMeetingActions(
+  meeting: { id: string; title: string | null },
+  confirm: (options: ConfirmOptions) => Promise<boolean>,
+  onDeleted?: () => void
+): MeetingActions {
+  const [naming, setNaming] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const rename = (title: string): Promise<boolean> => {
+    setError(null)
+    return window.api.renameMeeting(meeting.id, title).then(
+      () => true,
+      (e: unknown) => {
+        setError(errorMessage(e))
+        return false
+      }
+    )
+  }
+
+  const generateName = (): void => {
+    setNaming(true)
+    setError(null)
+    window.api.generateMeetingTitle(meeting.id).then(
+      () => setNaming(false),
+      (e: unknown) => {
+        setNaming(false)
+        setError(errorMessage(e))
+      }
+    )
+  }
+
+  const remove = (): void => {
+    const name = meeting.title ? `“${meeting.title}”` : untitledName(meeting.id).toLowerCase()
+    void confirm({
+      title: 'Apagar esta reunião?',
+      message: `${name.charAt(0).toUpperCase()}${name.slice(1)}, de ${formatDay(meeting.id).toLowerCase()}. O áudio e a transcrição vão para a Lixeira do Windows, de onde dá para recuperar.`,
+      confirmLabel: 'Apagar',
+      danger: true
+    }).then((yes) => {
+      if (!yes) return
+      setError(null)
+      window.api
+        .deleteMeeting(meeting.id)
+        .then(onDeleted, (e: unknown) => setError(errorMessage(e)))
+    })
+  }
+
+  return { naming, error, clearError: () => setError(null), rename, generateName, remove }
 }
 
 /** Se o botão flutuante está na tela. */

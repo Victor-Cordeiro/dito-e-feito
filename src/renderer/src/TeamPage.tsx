@@ -1,8 +1,11 @@
 import { useId, useState } from 'react'
 import type { TeamMember } from '../../shared/types'
-import { MoreMenu } from './components'
+import { Avatar, IconButton, MoreMenu, type ConfirmOptions } from './components'
 import { errorMessage } from './errors'
 import type { Library } from './hooks'
+import { Icon } from './icons'
+
+type Confirm = (options: ConfirmOptions) => Promise<boolean>
 
 function useAction(): {
   busy: boolean
@@ -28,49 +31,82 @@ function useAction(): {
   return { busy, error, run }
 }
 
-function SelfName({ name }: { name: string }): React.JSX.Element {
+function SelfRow({ name }: { name: string }): React.JSX.Element {
   const [value, setValue] = useState(name)
   const { busy, error, run } = useAction()
   const inputId = useId()
   const changed = value.trim() !== name && value.trim().length > 0
 
   return (
-    <form
-      className="card form-row"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (changed) run(() => window.api.setSelfName(value.trim()))
-      }}
-    >
-      <label htmlFor={inputId}>Seu nome nas transcrições</label>
-      <div className="inline-form">
-        <input
-          id={inputId}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          maxLength={60}
-        />
-        {changed && (
-          <button type="submit" className="accent" disabled={busy}>
-            Salvar
-          </button>
-        )}
-      </div>
-      {error && <p className="error">{error}</p>}
-    </form>
+    <li className="person">
+      <Avatar name={value || name} kind="eu" size={40} />
+      <form
+        className="person-text"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (changed) run(() => window.api.setSelfName(value.trim()))
+        }}
+      >
+        <label htmlFor={inputId} className="person-note">
+          Seu nome nas transcrições
+        </label>
+        <div className="inline-form">
+          <input
+            id={inputId}
+            className="plain-input"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            maxLength={60}
+          />
+          {changed && (
+            <button type="submit" className="tinted" disabled={busy}>
+              Salvar
+            </button>
+          )}
+        </div>
+        {error && <p className="error">{error}</p>}
+      </form>
+    </li>
   )
 }
 
-function MemberRow({ member }: { member: TeamMember }): React.JSX.Element {
+function MemberRow({
+  member,
+  confirm
+}: {
+  member: TeamMember
+  confirm: Confirm
+}): React.JSX.Element {
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(member.name)
   const { busy, error, run } = useAction()
+  const hasVoice = member.voiceSamples > 0
+
+  const remove = (): void => {
+    void confirm({
+      title: `Remover ${member.name} da equipe?`,
+      message:
+        'A voz guardada também é apagada. As reuniões antigas continuam, com a voz sem nome.',
+      confirmLabel: 'Remover',
+      danger: true
+    }).then((yes) => yes && run(() => window.api.removeTeamMember(member.id)))
+  }
+
+  const forget = (): void => {
+    void confirm({
+      title: `Apagar a voz de ${member.name}?`,
+      message: 'O app deixa de reconhecer essa pessoa até você nomeá-la de novo numa reunião.',
+      confirmLabel: 'Apagar a voz',
+      danger: true
+    }).then((yes) => yes && run(() => window.api.forgetTeamVoice(member.id)))
+  }
 
   if (renaming) {
     return (
-      <li className="member">
+      <li className="person">
+        <Avatar name={name || member.name} size={40} />
         <form
-          className="inline-form"
+          className="row-rename"
           onSubmit={(event) => {
             event.preventDefault()
             run(
@@ -85,56 +121,54 @@ function MemberRow({ member }: { member: TeamMember }): React.JSX.Element {
             maxLength={60}
             aria-label={`Novo nome de ${member.name}`}
             autoFocus
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setRenaming(false)
+            }}
           />
-          <button type="submit" className="accent" disabled={busy || !name.trim()}>
+          <button type="submit" className="tinted" disabled={busy || !name.trim()}>
             Salvar
           </button>
-          <button type="button" onClick={() => setRenaming(false)} disabled={busy}>
-            Cancelar
-          </button>
+          <IconButton icon="close" label="Cancelar" onClick={() => setRenaming(false)} />
         </form>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error person-error">{error}</p>}
       </li>
     )
   }
 
-  const items = [
-    { label: 'Renomear', onSelect: () => setRenaming(true) },
-    ...(member.voiceSamples > 0
-      ? [
-          {
-            label: 'Apagar a voz guardada',
-            onSelect: () => {
-              if (window.confirm(`Apagar as amostras de voz de ${member.name}?`)) {
-                run(() => window.api.forgetTeamVoice(member.id))
-              }
-            }
-          }
-        ]
-      : []),
-    {
-      label: 'Remover da equipe',
-      danger: true,
-      onSelect: () => {
-        if (window.confirm(`Remover ${member.name} da equipe e apagar a voz guardada?`)) {
-          run(() => window.api.removeTeamMember(member.id))
-        }
-      }
-    }
-  ]
-
   return (
-    <li className="member">
-      <div className="member-main">
-        <span className="member-name">{member.name}</span>
-        <span className={member.voiceSamples > 0 ? 'muted small' : 'small attention-text'}>
-          {member.voiceSamples > 0
-            ? `Reconhecida pela voz · ${member.voiceSamples} ${member.voiceSamples === 1 ? 'amostra' : 'amostras'}`
-            : 'Sem voz ainda: nomeie esta pessoa numa reunião'}
+    <li className="person">
+      <Avatar name={member.name} size={40} />
+      <div className="person-text">
+        <span className="person-name">{member.name}</span>
+        <span className={hasVoice ? 'person-note ok' : 'person-note attention-text'}>
+          {hasVoice ? (
+            <>
+              <Icon name="check" size={14} /> Reconhecida pela voz
+            </>
+          ) : (
+            'Sem voz ainda: nomeie esta pessoa numa reunião'
+          )}
         </span>
       </div>
-      <MoreMenu label={`Ações para ${member.name}`} items={items} />
-      {error && <p className="error">{error}</p>}
+      <div className="row-actions always">
+        <IconButton
+          icon="pencil"
+          label={`Renomear ${member.name}`}
+          onClick={() => setRenaming(true)}
+        />
+        <IconButton icon="trash" label={`Remover ${member.name}`} onClick={remove} danger />
+      </div>
+      {hasVoice ? (
+        <MoreMenu
+          label={`Mais ações para ${member.name}`}
+          items={[
+            { label: 'Apagar a voz guardada', icon: 'voice', onSelect: forget, danger: true }
+          ]}
+        />
+      ) : (
+        <span className="icon-spacer" aria-hidden="true" />
+      )}
+      {error && <p className="error person-error">{error}</p>}
     </li>
   )
 }
@@ -148,7 +182,7 @@ function AddMember(): React.JSX.Element {
 
   return (
     <form
-      className="add-member"
+      className="card add-member"
       onSubmit={(event) => {
         event.preventDefault()
         run(
@@ -160,18 +194,19 @@ function AddMember(): React.JSX.Element {
         )
       }}
     >
-      <label htmlFor={nameId} className="sr-only">
-        Nome
+      <label htmlFor={nameId} className="card-label">
+        Adicionar pessoa
       </label>
       <div className="inline-form">
         <input
           id={nameId}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Nome de quem participa das reuniões"
+          placeholder="Nome"
           maxLength={60}
         />
-        <button type="submit" className="accent" disabled={busy || !name.trim() || !consent}>
+        <button type="submit" className="tinted" disabled={busy || !name.trim() || !consent}>
+          <Icon name="plus" size={16} />
           Adicionar
         </button>
       </div>
@@ -189,46 +224,72 @@ function AddMember(): React.JSX.Element {
   )
 }
 
-export function TeamPage({ library }: { library: Library }): React.JSX.Element {
+export function TeamPage({
+  library,
+  confirm
+}: {
+  library: Library
+  confirm: Confirm
+}): React.JSX.Element {
   const team = library.team
-  if (!team) return <div className="page single" />
 
   return (
-    <div className="page single narrow">
-      <SelfName key={team.selfName} name={team.selfName} />
+    <div className="page">
+      <header className="page-header">
+        <h1>Equipe</h1>
+        {team && <span className="page-count">{team.members.length}</span>}
+        <details className="info">
+          <summary aria-label="Como funciona o reconhecimento de voz">
+            <Icon name="info" />
+          </summary>
+          <div className="info-body">
+            <p>
+              Nomeie uma voz numa reunião e o app passa a reconhecer essa pessoa nas próximas, e
+              também nas reuniões antigas em que ela aparece sem nome.
+            </p>
+            <p>
+              As vozes ficam só neste computador, na pasta de dados do app. Apagar a voz ou remover
+              a pessoa apaga as amostras.
+            </p>
+          </div>
+        </details>
+      </header>
 
-      <section className="card">
-        <div className="card-title">
-          <h2>Equipe</h2>
-          <details className="info">
-            <summary aria-label="Como funciona o reconhecimento de voz">i</summary>
-            <div className="info-body">
-              <p>
-                Nomeie uma voz numa reunião e o app passa a reconhecer essa pessoa nas próximas, e
-                também nas reuniões antigas em que ela aparece sem nome.
-              </p>
-              <p>
-                As vozes ficam só neste computador, na pasta de dados do app. Apagar a voz ou
-                remover a pessoa apaga as amostras.
-              </p>
-            </div>
-          </details>
-        </div>
+      {!team && <p className="muted">Carregando…</p>}
 
-        {team.members.length === 0 ? (
-          <p className="muted">
-            Ninguém na equipe ainda. Adicione abaixo ou nomeie uma voz numa reunião.
-          </p>
-        ) : (
-          <ul className="members">
-            {team.members.map((member) => (
-              <MemberRow key={`${member.id}-${member.name}`} member={member} />
-            ))}
-          </ul>
-        )}
+      {team && (
+        <>
+          <section className="group">
+            <h2 className="group-title">Você</h2>
+            <ul className="list">
+              <SelfRow key={team.selfName} name={team.selfName} />
+            </ul>
+          </section>
 
-        <AddMember />
-      </section>
+          <section className="group">
+            <h2 className="group-title">Pessoas</h2>
+            {team.members.length === 0 ? (
+              <div className="empty-state">
+                <Icon name="team" size={36} />
+                <strong>Ninguém na equipe ainda</strong>
+                <span className="muted">Adicione abaixo ou dê nome a uma voz numa reunião.</span>
+              </div>
+            ) : (
+              <ul className="list">
+                {team.members.map((member) => (
+                  <MemberRow
+                    key={`${member.id}-${member.name}`}
+                    member={member}
+                    confirm={confirm}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <AddMember />
+        </>
+      )}
     </div>
   )
 }

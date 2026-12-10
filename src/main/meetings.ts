@@ -6,6 +6,7 @@ import { readdir, readFile, rename, stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type {
   MeetingDetail,
+  MeetingMatch,
   MeetingSpeaker,
   MeetingSummary,
   SpeakerAssignment,
@@ -290,6 +291,77 @@ export async function getMeeting(id: string): Promise<MeetingDetail> {
     segments: stored?.segments ?? [],
     legacyText
   }
+}
+
+/** Minúsculas e sem acento, para "reuniao" achar "Reunião". Mantém o tamanho do texto. */
+function foldText(text: string): string {
+  return text
+    .normalize('NFC')
+    .split('')
+    .map((char) => char.normalize('NFD').replace(/\p{M}/gu, '') || char)
+    .join('')
+    .toLowerCase()
+}
+
+const SNIPPET_BEFORE = 50
+const SNIPPET_AFTER = 110
+const MIN_QUERY = 2
+
+/** Trecho em volta da primeira ocorrência, com reticências onde o texto foi cortado. */
+function snippetAround(text: string, index: number, length: number): string {
+  const start = Math.max(0, index - SNIPPET_BEFORE)
+  const end = Math.min(text.length, index + length + SNIPPET_AFTER)
+  return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`
+}
+
+/**
+ * Procura um assunto dentro do que foi dito em todas as reuniões. Devolve, para cada reunião que
+ * menciona o termo, quantas falas o mencionam e o trecho da primeira.
+ */
+export async function searchMeetings(query: unknown): Promise<MeetingMatch[]> {
+  const needle = typeof query === 'string' ? foldText(query.trim()) : ''
+  if (needle.length < MIN_QUERY) return []
+
+  const [storedIds, files] = await Promise.all([listStoredIds(), readdir(getMeetingsDir())])
+  const stored = new Set(storedIds)
+  const legacyIds = files
+    .filter((n) => n.toLowerCase().endsWith('.md'))
+    .map((n) => n.slice(0, -3))
+    .filter((id) => isMeetingId(id) && !stored.has(id))
+
+  const found = await Promise.all([
+    ...storedIds.map(async (id): Promise<MeetingMatch | null> => {
+      const meeting = await loadStored(id)
+      let first: MeetingMatch | null = null
+      let matches = 0
+      for (const segment of meeting?.segments ?? []) {
+        const index = foldText(segment.text).indexOf(needle)
+        if (index < 0) continue
+        matches++
+        first ??= { id, snippet: snippetAround(segment.text, index, needle.length), matches: 0 }
+      }
+      return first && { ...first, matches }
+    }),
+    ...legacyIds.map(async (id): Promise<MeetingMatch | null> => {
+      const text = await readFile(join(getMeetingsDir(), `${id}.md`), 'utf8')
+      // Só as falas: sem o cabeçalho (id, motor), os títulos e a marcação `**[00:01:23] Eu:**`.
+      const lines = text
+        .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+        .split(/\r?\n/)
+        .filter((line) => !line.startsWith('#'))
+        .map((line) => line.replace(/^\*\*\[[\d:]+\][^*]*\*\*\s*/, '').trim())
+      let first: MeetingMatch | null = null
+      let matches = 0
+      for (const line of lines) {
+        const index = foldText(line).indexOf(needle)
+        if (index < 0) continue
+        matches++
+        first ??= { id, snippet: snippetAround(line, index, needle.length), matches: 0 }
+      }
+      return first && { ...first, matches }
+    })
+  ])
+  return found.filter((m): m is MeetingMatch => m !== null)
 }
 
 /** Gera o .txt de novo (se a reunião tiver dados) depois que o nome mudou. */

@@ -111,6 +111,15 @@ export interface MeetingDetail extends MeetingSummary {
   legacyText: string | null
 }
 
+/** Uma reunião em que o assunto procurado foi dito. */
+export interface MeetingMatch {
+  id: string
+  /** Trecho da primeira fala que menciona o assunto. */
+  snippet: string
+  /** Quantas falas mencionam o assunto. */
+  matches: number
+}
+
 /** O que fazer com uma voz de uma reunião. */
 export type SpeakerAssignment =
   | { type: 'membro'; personId: string }
@@ -192,6 +201,8 @@ export interface DitoApi {
 
   listMeetings: () => Promise<MeetingSummary[]>
   getMeeting: (id: string) => Promise<MeetingDetail>
+  /** Reuniões em que o assunto foi dito, com o trecho. Precisa de 2 letras ou mais. */
+  searchMeetings: (query: string) => Promise<MeetingMatch[]>
   openMeetingFile: (id: string) => Promise<void>
   openRecordingDir: (id: string) => Promise<void>
   assignSpeaker: (id: string, speaker: SpeakerKey, assignment: SpeakerAssignment) => Promise<void>
